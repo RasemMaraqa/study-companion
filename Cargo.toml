@@ -1,0 +1,29 @@
+[package]
+name = "study-companion"
+version = "2.2.0"
+edition = "2024"
+
+[dependencies]
+atomicwrites = "0.4"
+chrono = { version = "0.4", features = ["serde"] }
+csv = "1"
+eframe = { version = "0.33", default-features = false, features = ["glow", "default_fonts", "accesskit"] }
+egui_extras = { version = "0.33", features = ["datepicker"] }
+fs2 = "0.4"
+open = "5"
+rfd = "0.16"
+rusqlite = { version = "0.41", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+uuid = { version = "1", features = ["serde", "v4", "v5"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging", "Win32_System_Diagnostics_Debug"] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+lto = "thin"
+strip = true

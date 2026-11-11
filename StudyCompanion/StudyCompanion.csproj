@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Study Companion</AssemblyName>
+    <RootNamespace>StudyCompanion</RootNamespace>
+    <Product>Study Companion</Product>
+    <Description>Offline study planner and focus timer</Description>
+    <ApplicationIcon>StudyCompanion.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="StudyCompanion.ico" />
+  </ItemGroup>
+</Project>

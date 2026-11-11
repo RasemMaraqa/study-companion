@@ -1,0 +1,653 @@
+use std::{
+    path::PathBuf,
+    sync::mpsc::{self, Receiver, TryRecvError},
+    time::{Duration, Instant},
+};
+
+use chrono::NaiveDate;
+use eframe::egui::{
+    self, Align, Button, Frame, Key, Layout, Margin, Modifiers, RichText, Ui, Vec2,
+};
+
+use crate::{
+    editors::{Confirmation, Dialog},
+    focus::FocusDraft,
+    model::{self, AlertSound, DailyInterest, Data, HomePage, Id, Pending, Session},
+    settings::SettingsDraft,
+    storage::Store,
+    timer::{BreakClock, FocusClock},
+    widgets::{self, CONTROL_RADIUS, NAV_TEXT},
+};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Screen {
+    Dashboard,
+    Activity,
+    Workspace,
+    Roadmap,
+    Settings,
+    Focus,
+}
+
+impl Screen {
+    const NAV: [(Self, Key, &'static str); 5] = [
+        (Self::Dashboard, Key::Num1, "Dashboard"),
+        (Self::Activity, Key::Num2, "Activity"),
+        (Self::Workspace, Key::Num3, "Workspace"),
+        (Self::Roadmap, Key::Num4, "Roadmap"),
+        (Self::Settings, Key::Num5, "Settings"),
+    ];
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Dashboard => "Dashboard",
+            Self::Activity => "Activity",
+            Self::Workspace => "Workspace",
+            Self::Roadmap => "Roadmap",
+            Self::Settings => "Settings",
+            Self::Focus => "Focus timer",
+        }
+    }
+}
+
+impl From<HomePage> for Screen {
+    fn from(page: HomePage) -> Self {
+        match page {
+            HomePage::Dashboard => Self::Dashboard,
+            HomePage::Activity => Self::Activity,
+            HomePage::Workspace => Self::Workspace,
+            HomePage::Roadmap => Self::Roadmap,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum FileAction {
+    Backup,
+    Restore,
+    ExportDatabase,
+    ImportDatabase,
+    Export,
+    Folder(Id),
+    OpenFile(Id),
+}
+
+struct FileJob {
+    action: FileAction,
+    result: Receiver<Option<PathBuf>>,
+}
+
+pub struct StudyApp {
+    pub store: Store,
+    pub data: Data,
+    pub screen: Screen,
+    pub dialog: Option<Dialog>,
+    pub workspace_pillar: Option<Id>,
+    pub roadmap_pillar: Option<Id>,
+    pub completed_tasks: bool,
+    pub archived_pillars: bool,
+    pub activity_day: NaiveDate,
+    pub activity_filter: Option<Id>,
+    pub activity_search: String,
+    pub focus: FocusDraft,
+    pub clock: Option<FocusClock>,
+    pub rest: Option<BreakClock>,
+    pub finish_message: Option<String>,
+    pub settings: SettingsDraft,
+    file_picker: rfd::FileDialog,
+    file_job: Option<FileJob>,
+    toast: Option<(String, bool, Instant)>,
+    checkpoint_failed: bool,
+}
+
+impl StudyApp {
+    pub fn new(ctx: &egui::Context, store: Store, data: Data, migrated: bool) -> Self {
+        widgets::appearance(ctx, &data.preferences);
+        let screen = if data.pending.is_some() {
+            Screen::Focus
+        } else {
+            data.preferences.home_page.into()
+        };
+        let mut app = Self {
+            focus: FocusDraft::new(&data),
+            settings: SettingsDraft::from(&data),
+            store,
+            data,
+            screen,
+            dialog: None,
+            workspace_pillar: None,
+            roadmap_pillar: None,
+            completed_tasks: false,
+            archived_pillars: false,
+            activity_day: model::today(),
+            activity_filter: None,
+            activity_search: String::new(),
+            clock: None,
+            rest: None,
+            finish_message: None,
+            file_picker: rfd::FileDialog::new(),
+            file_job: None,
+            toast: None,
+            checkpoint_failed: false,
+        };
+        if migrated {
+            app.notice("Your study data was imported from the previous version.");
+        }
+        app
+    }
+
+    pub fn go(&mut self, screen: Screen) {
+        self.screen = screen;
+    }
+
+    pub fn notice(&mut self, message: impl Into<String>) {
+        self.toast = Some((message.into(), false, Instant::now()));
+    }
+    pub fn error(&mut self, message: impl Into<String>) {
+        self.toast = Some((message.into(), true, Instant::now()));
+    }
+
+    pub fn commit(&mut self, change: impl FnOnce(&mut Data)) -> bool {
+        let mut data = self.data.clone();
+        change(&mut data);
+        match self.store.save(&data) {
+            Ok(()) => {
+                self.data = data;
+                true
+            }
+            Err(error) => {
+                self.error(format!("Could not save your changes. {error}"));
+                false
+            }
+        }
+    }
+
+    pub fn checkpoint(&mut self) -> bool {
+        let Some(clock) = self.clock.as_mut() else {
+            return true;
+        };
+        clock.last_checkpoint = Instant::now();
+        let pending = clock.snapshot();
+        match self.store.save_pending(&pending) {
+            Ok(()) => {
+                self.data.pending = Some(pending);
+                self.checkpoint_failed = false;
+                true
+            }
+            Err(error) => {
+                if !self.checkpoint_failed {
+                    self.error(format!("The timer could not save a checkpoint. {error}"));
+                }
+                self.checkpoint_failed = true;
+                false
+            }
+        }
+    }
+
+    pub fn set_interest(&mut self, day: NaiveDate, pillar: Id, interest: DailyInterest) {
+        let interest = (interest.selected || interest.done).then_some(interest);
+        if let Err(error) = self.store.set_interest(day, pillar, interest) {
+            self.error(format!("Could not save today’s interests. {error}"));
+            return;
+        }
+        if let Some(interest) = interest {
+            self.data
+                .daily_interests
+                .entry(day)
+                .or_default()
+                .insert(pillar, interest);
+        } else if let Some(interests) = self.data.daily_interests.get_mut(&day) {
+            interests.remove(&pillar);
+            if interests.is_empty() {
+                self.data.daily_interests.remove(&day);
+            }
+        }
+    }
+
+    pub fn save_session(&mut self, session: Session) {
+        if session.seconds() <= 0.0 {
+            self.error("Study for a moment before saving the session.");
+            return;
+        }
+        let result = format!(
+            "{} logged for {}",
+            model::duration(session.seconds()),
+            self.data.pillar_name(session.pillar_id)
+        );
+        if self.commit(|data| {
+            data.sessions.push(session);
+            data.pending = None;
+        }) {
+            self.clock = None;
+            self.checkpoint_failed = false;
+            self.focus.intention.clear();
+            self.activity_day = model::today();
+            if self.data.preferences.offer_break {
+                self.finish_message = Some(result);
+            } else {
+                self.notice(result);
+            }
+        }
+    }
+
+    pub fn begin_clock(&mut self, pending: Pending, recovered: bool) {
+        self.clock = Some(FocusClock::new(pending, recovered));
+        self.checkpoint_failed = false;
+    }
+
+    pub fn file(&mut self, action: FileAction, ctx: &egui::Context) {
+        if self.file_job.is_some() {
+            return;
+        }
+        if matches!(action, FileAction::ImportDatabase) && self.data.pending.is_some() {
+            self.error("Finish or discard the current focus session before importing a database.");
+            return;
+        }
+        let mut picker = self.file_picker.clone();
+        match action {
+            FileAction::Backup => {
+                picker = picker
+                    .set_title("Create Study Companion backup")
+                    .add_filter("Study Companion backup", &["json"])
+                    .set_file_name(format!("Study Companion backup {}.json", model::today()));
+            }
+            FileAction::Restore => {
+                picker = picker
+                    .set_title("Restore Study Companion backup")
+                    .add_filter("Study Companion backup", &["json"]);
+            }
+            FileAction::ExportDatabase => {
+                picker = picker
+                    .set_title("Export Study Companion database")
+                    .add_filter("Study Companion database", &["db"])
+                    .set_file_name(format!("Study Companion {}.db", model::today()));
+            }
+            FileAction::ImportDatabase => {
+                picker = picker
+                    .set_title("Import Study Companion database")
+                    .add_filter("SQLite databases", &["db", "sqlite", "sqlite3"]);
+            }
+            FileAction::Export => {
+                picker = picker
+                    .set_title("Export study history")
+                    .add_filter("CSV", &["csv"])
+                    .set_file_name(format!("Study history {}.csv", model::today()));
+            }
+            FileAction::Folder(id) | FileAction::OpenFile(id) => {
+                let Some(pillar) = self.data.pillar(id) else {
+                    return;
+                };
+                let path = PathBuf::from(&pillar.folder);
+                if path.is_dir() {
+                    picker = picker.set_directory(path);
+                }
+                picker = picker.set_title(if matches!(action, FileAction::Folder(_)) {
+                    "Link a study folder"
+                } else {
+                    "Open a study file"
+                });
+            }
+        }
+        let (sender, result) = mpsc::channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let selected = match action {
+                FileAction::Backup | FileAction::Export | FileAction::ExportDatabase => {
+                    picker.save_file()
+                }
+                FileAction::Restore | FileAction::ImportDatabase | FileAction::OpenFile(_) => {
+                    picker.pick_file()
+                }
+                FileAction::Folder(_) => picker.pick_folder(),
+            };
+            let _ = sender.send(selected);
+            ctx.request_repaint();
+        });
+        self.file_job = Some(FileJob { action, result });
+    }
+
+    fn poll_file(&mut self) {
+        let Some(job) = &self.file_job else { return };
+        let action = job.action;
+        let result = match job.result.try_recv() {
+            Err(TryRecvError::Empty) => return,
+            other => other,
+        };
+        self.file_job = None;
+        let path = match result {
+            Ok(Some(path)) => path,
+            Ok(None) => return,
+            Err(_) => {
+                self.error("The Windows file picker could not return a selection.");
+                return;
+            }
+        };
+        let outcome = match action {
+            FileAction::Backup | FileAction::ExportDatabase => {
+                let mut snapshot = self.data.clone();
+                if let Some(clock) = &self.clock {
+                    snapshot.pending = Some(clock.snapshot());
+                }
+                if matches!(action, FileAction::ExportDatabase) {
+                    self.store
+                        .export_database(&snapshot, &path)
+                        .map(|()| "Database exported.")
+                } else {
+                    self.store
+                        .backup(&snapshot, &path)
+                        .map(|()| "Backup saved.")
+                }
+            }
+            FileAction::Export => self
+                .store
+                .export(&self.data, &path)
+                .map(|()| "Study history exported."),
+            FileAction::Restore => match Store::read(&path) {
+                Ok(data) => {
+                    self.dialog = Some(Dialog::confirm(Confirmation::Restore(Box::new(data))));
+                    return;
+                }
+                Err(error) => Err(error),
+            },
+            FileAction::ImportDatabase => match Store::import_database(&path) {
+                Ok(data) => {
+                    self.dialog = Some(Dialog::confirm(Confirmation::Import(Box::new(data))));
+                    return;
+                }
+                Err(error) => Err(error),
+            },
+            FileAction::Folder(id) => {
+                if self.commit(|data| {
+                    if let Some(pillar) = data.pillars.iter_mut().find(|p| p.id == id) {
+                        pillar.folder = path.to_string_lossy().into_owned();
+                    }
+                }) {
+                    self.notice("Folder linked.");
+                }
+                return;
+            }
+            FileAction::OpenFile(_) => {
+                self.open_path(path);
+                return;
+            }
+        };
+        match outcome {
+            Ok(message) => self.notice(message),
+            Err(error) => self.error(format!(
+                "The file operation could not be completed. {error}"
+            )),
+        }
+    }
+
+    pub fn open_path(&mut self, path: impl AsRef<std::ffi::OsStr>) {
+        if let Err(error) = open::that_detached(path) {
+            self.error(format!("Windows could not open this item. {error}"));
+        }
+    }
+
+    pub fn restore(&mut self, data: Data, ctx: &egui::Context, message: &str) -> bool {
+        if !self.commit(|current| *current = data) {
+            return false;
+        }
+        self.clock = None;
+        self.rest = None;
+        self.finish_message = None;
+        self.checkpoint_failed = false;
+        self.workspace_pillar = None;
+        self.roadmap_pillar = None;
+        self.completed_tasks = false;
+        self.archived_pillars = false;
+        self.activity_filter = None;
+        self.activity_search.clear();
+        self.activity_day = model::today();
+        self.settings = SettingsDraft::from(&self.data);
+        self.focus = FocusDraft::new(&self.data);
+        widgets::appearance(ctx, &self.data.preferences);
+        self.go(if self.data.pending.is_some() {
+            Screen::Focus
+        } else {
+            Screen::Dashboard
+        });
+        self.notice(message);
+        true
+    }
+
+    fn sidebar(&mut self, ui: &mut Ui) {
+        let width = ui.available_width();
+        let fill = widgets::accent(ui);
+        let colors = self.data.preferences.palette.colors();
+        ui.horizontal(|ui| {
+            let (mark, _) = ui.allocate_exact_size(Vec2::splat(38.0), egui::Sense::hover());
+            ui.painter().rect_filled(mark, 13_u8, fill);
+            let center = mark.center();
+            let ink = widgets::contrast(fill);
+            for side in [-1.0, 1.0] {
+                let points = vec![
+                    center + Vec2::new(0.0, -6.0),
+                    center + Vec2::new(8.0 * side, -8.0),
+                    center + Vec2::new(8.0 * side, 5.0),
+                    center + Vec2::new(0.0, 7.0),
+                ];
+                ui.painter().add(egui::Shape::closed_line(
+                    points,
+                    egui::Stroke::new(1.6_f32, ink),
+                ));
+            }
+            ui.vertical(|ui| {
+                ui.label(RichText::new("Study").color(NAV_TEXT).size(20.0).strong());
+                ui.label(RichText::new("Companion").color(colors.on_dark).small());
+            });
+        });
+        ui.add_space(24.0);
+        ui.label(
+            RichText::new("LEARNING SPACE")
+                .color(colors.on_dark)
+                .size(10.0)
+                .strong(),
+        );
+        for (index, (screen, _, label)) in Screen::NAV.into_iter().enumerate() {
+            let active = self.screen == screen;
+            let fill = if active { colors.active } else { colors.rail };
+            let text = if active {
+                RichText::new(label).color(NAV_TEXT).strong()
+            } else {
+                RichText::new(label).color(NAV_TEXT)
+            };
+            let response = ui
+                .add(
+                    Button::new(text)
+                        .fill(fill)
+                        .corner_radius(CONTROL_RADIUS)
+                        .min_size(Vec2::new(width, 35.0)),
+                )
+                .on_hover_text(format!("Ctrl+{}", index + 1));
+            if response.clicked() {
+                self.go(screen);
+            }
+        }
+        ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+            let (button, status) = if let Some(clock) = &self.clock {
+                (
+                    "Return to focus",
+                    format!(
+                        "{} · {}",
+                        if clock.running() {
+                            "Studying"
+                        } else {
+                            "Paused"
+                        },
+                        model::clock(clock.seconds())
+                    ),
+                )
+            } else if let Some(rest) = &self.rest {
+                (
+                    "Return to break",
+                    format!("Break · {}", model::clock(rest.remaining().ceil())),
+                )
+            } else if self.data.pending.is_some() {
+                ("Recover focus", "Saved session available".into())
+            } else {
+                ("Focus timer", "Offline workspace".into())
+            };
+            ui.label(RichText::new(status).color(colors.on_dark).small());
+            if ui
+                .add(
+                    Button::new(
+                        RichText::new(button)
+                            .color(widgets::contrast(fill))
+                            .strong(),
+                    )
+                    .fill(fill)
+                    .corner_radius(CONTROL_RADIUS)
+                    .min_size(Vec2::new(width, 38.0)),
+                )
+                .on_hover_text("Ctrl+F")
+                .clicked()
+            {
+                self.go(Screen::Focus);
+            }
+        });
+    }
+
+    fn shortcuts(&mut self, ctx: &egui::Context) {
+        if self.dialog.is_some() || self.file_job.is_some() {
+            return;
+        }
+        for (screen, key, _) in Screen::NAV {
+            if ctx.input_mut(|input| input.consume_key(Modifiers::CTRL, key)) {
+                self.go(screen);
+            }
+        }
+        if ctx.input_mut(|input| input.consume_key(Modifiers::CTRL, Key::F)) {
+            self.go(Screen::Focus);
+        }
+    }
+
+    fn page(&mut self, ui: &mut Ui) {
+        match self.screen {
+            Screen::Dashboard => self.dashboard_ui(ui),
+            Screen::Activity => self.activity_ui(ui),
+            Screen::Workspace => self.workspace_ui(ui),
+            Screen::Roadmap => self.roadmap_ui(ui),
+            Screen::Settings => self.settings_ui(ui),
+            Screen::Focus => self.focus_ui(ui),
+        }
+    }
+}
+
+impl eframe::App for StudyApp {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        self.file_picker = rfd::FileDialog::new().set_parent(frame);
+        self.poll_file();
+        self.tick_timers(ctx);
+        self.shortcuts(ctx);
+        if ctx.input(|input| input.viewport().close_requested()) && !self.checkpoint() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.error("The timer checkpoint could not be saved. Check that your local data folder is writable.");
+        }
+        let wide = ctx.content_rect().width() >= 900.0;
+        egui::SidePanel::left("navigation")
+            .resizable(false)
+            .exact_width(if wide { 193.0 } else { 147.0 })
+            .frame(
+                Frame::new()
+                    .fill(self.data.preferences.palette.colors().rail)
+                    .inner_margin(Margin::symmetric(14, 19)),
+            )
+            .show(ctx, |ui| {
+                ui.add_enabled_ui(self.file_job.is_none() && self.dialog.is_none(), |ui| {
+                    self.sidebar(ui)
+                });
+            });
+        egui::TopBottomPanel::top("header")
+            .exact_height(46.0)
+            .show(ctx, |ui| {
+                ui.horizontal_centered(|ui| {
+                    ui.add_space(12.0);
+                    ui.label(
+                        RichText::new(format!("Learning space  /  {}", self.screen.label()))
+                            .strong(),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.add_space(12.0);
+                        ui.label(
+                            RichText::new(model::today().format("%a, %d %b %Y").to_string())
+                                .small()
+                                .weak(),
+                        );
+                    });
+                });
+            });
+        egui::CentralPanel::default()
+            .frame(Frame::central_panel(&ctx.style()).inner_margin(Margin::symmetric(22, 18)))
+            .show(ctx, |ui| {
+                if self.file_job.is_some() {
+                    ui.label("Waiting for the Windows file picker…");
+                }
+                let enabled = self.file_job.is_none() && self.dialog.is_none();
+                egui::ScrollArea::vertical()
+                    .id_salt(("page", self.screen.label()))
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.add_enabled_ui(enabled, |ui| self.page(ui));
+                    });
+            });
+        self.show_dialog(ctx);
+        if let Some((message, error, shown)) = &self.toast {
+            let timeout = Duration::from_secs(if *error { 10 } else { 4 });
+            if shown.elapsed() < timeout {
+                ctx.request_repaint_after(timeout.saturating_sub(shown.elapsed()));
+                egui::Area::new(egui::Id::new("notice"))
+                    .anchor(egui::Align2::RIGHT_BOTTOM, [-17.0, -15.0])
+                    .order(egui::Order::Tooltip)
+                    .interactable(false)
+                    .show(ctx, |ui| {
+                        Frame::popup(ui.style())
+                            .inner_margin(Margin::symmetric(14, 10))
+                            .show(ui, |ui| {
+                                ui.set_max_width(365.0);
+                                let color = if *error {
+                                    ui.visuals().error_fg_color
+                                } else {
+                                    ui.visuals().text_color()
+                                };
+                                ui.label(RichText::new(message).color(color).strong());
+                            });
+                    });
+            }
+        }
+        if self.file_job.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(250));
+        }
+        let next_day = model::day_start(model::add_days(model::today(), 1));
+        let until_midnight = (next_day - model::now())
+            .num_milliseconds()
+            .clamp(50, 30_000);
+        ctx.request_repaint_after(Duration::from_millis(until_midnight as u64));
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.checkpoint();
+    }
+}
+
+pub fn play_alert(sound: AlertSound) {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::{
+            System::Diagnostics::Debug::MessageBeep,
+            UI::WindowsAndMessaging::{MB_ICONASTERISK, MB_ICONEXCLAMATION, MB_OK},
+        };
+        let tone = match sound {
+            AlertSound::Chime => MB_ICONASTERISK,
+            AlertSound::Bell => MB_ICONEXCLAMATION,
+            AlertSound::System => MB_OK,
+        };
+        // MessageBeep queues the selected Windows sound without borrowing memory.
+        unsafe {
+            MessageBeep(tone);
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = sound;
+}

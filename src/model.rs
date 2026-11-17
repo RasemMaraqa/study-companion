@@ -26,6 +26,7 @@ choices!(FocusMode, Stopwatch; Stopwatch => "Count up", Countdown => "Count down
 choices!(Theme, System; System => "System", Light => "Light", Dark => "Dark");
 choices!(Palette, Forest; Forest => "Forest", Ocean => "Ocean", Plum => "Plum", Rose => "Rose", Amber => "Amber", Slate => "Slate");
 choices!(Density, Comfortable; Comfortable => "Comfortable", Compact => "Compact");
+choices!(Language, English; English => "English", Arabic => "العربية");
 choices!(TimeFormat, Hours24; Hours24 => "24-hour", Hours12 => "12-hour");
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AlertSound {
@@ -79,6 +80,8 @@ pub struct StudyTask {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Preferences {
+    #[serde(default)]
+    pub language: Language,
     pub theme: Theme,
     #[serde(default)]
     pub palette: Palette,
@@ -90,6 +93,8 @@ pub struct Preferences {
     pub home_page: HomePage,
     pub focus_mode: FocusMode,
     pub presets: [u16; 3],
+    #[serde(default = "default_plan_presets")]
+    pub plan_presets: [u16; 3],
     pub alert_sound: AlertSound,
     pub at_zero: AtZero,
     pub offer_break: bool,
@@ -99,6 +104,7 @@ pub struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            language: Language::English,
             theme: Theme::System,
             palette: Palette::Forest,
             accent: [224, 158, 111],
@@ -109,12 +115,17 @@ impl Default for Preferences {
             home_page: HomePage::Dashboard,
             focus_mode: FocusMode::Stopwatch,
             presets: [15, 25, 50],
+            plan_presets: default_plan_presets(),
             alert_sound: AlertSound::default(),
             at_zero: AtZero::Ask,
             offer_break: true,
             checkpoint_seconds: 5,
         }
     }
+}
+
+fn default_plan_presets() -> [u16; 3] {
+    [25, 50, 60]
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -368,6 +379,15 @@ pub fn seconds_between(start: Timestamp, end: Timestamp) -> f64 {
 
 pub fn duration(seconds: f64) -> String {
     let seconds = seconds as u64;
+    if crate::locale::rtl() {
+        return match seconds {
+            0 => "0 د".into(),
+            1..=59 => format!("{seconds} ث"),
+            60..=3599 => format!("{} د", seconds / 60),
+            _ if seconds % 3600 < 60 => format!("{} س", seconds / 3600),
+            _ => format!("{} س {} د", seconds / 3600, seconds / 60 % 60),
+        };
+    }
     match seconds {
         0 => "0m".into(),
         1..=59 => format!("{seconds}s"),
@@ -394,5 +414,10 @@ pub fn time_label(stamp: Timestamp, format: TimeFormat) -> String {
         (TimeFormat::Hours12, true) => "%I:%M %p",
         (TimeFormat::Hours12, false) => "%I:%M:%S %p",
     };
-    stamp.format(pattern).to_string()
+    let time = stamp.format(pattern).to_string();
+    if crate::locale::rtl() && format == TimeFormat::Hours12 {
+        time.replace("AM", "ص").replace("PM", "م")
+    } else {
+        time
+    }
 }

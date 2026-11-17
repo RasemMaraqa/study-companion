@@ -1,11 +1,13 @@
-use eframe::egui::{self, RichText, Ui};
+use crate::locale;
+
+use eframe::egui::{self, Ui};
 
 use crate::{
     app::{FileAction, StudyApp, play_alert},
     icons::{self, Icon},
     model::{
-        self, AlertSound, AtZero, Data, Density, FocusMode, HomePage, Palette, Preferences,
-        Settings, Theme, TimeFormat,
+        self, AlertSound, AtZero, Data, Density, FocusMode, HomePage, Language, Palette,
+        Preferences, Settings, Theme, TimeFormat,
     },
     widgets,
 };
@@ -48,7 +50,7 @@ impl StudyApp {
             "Settings",
             "Customize how you study and manage your data.",
         );
-        ui.horizontal_wrapped(|ui| {
+        locale::row(ui, true, |ui| {
             for (section, icon, label) in [
                 (Section::Appearance, Icon::Theme, "Appearance"),
                 (Section::Focus, Icon::Timer, "Focus & alerts"),
@@ -70,7 +72,7 @@ impl StudyApp {
         }
         if section != Section::Data {
             ui.add_space(9.0);
-            ui.horizontal_wrapped(|ui| {
+            locale::row(ui, true, |ui| {
                 if widgets::primary_icon(ui, Icon::Save, "Save settings").clicked() {
                     let settings = self.settings.timer.clone();
                     let prefs = self.settings.preferences.clone();
@@ -102,14 +104,23 @@ impl StudyApp {
         let prefs = &mut self.settings.preferences;
         widgets::card(ui, |ui| {
             widgets::title(ui, "Appearance");
-            ui.label(RichText::new("Color theme").strong());
-            ui.horizontal_wrapped(|ui| {
+            widgets::select(
+                ui,
+                "language",
+                "Language / اللغة",
+                &mut prefs.language,
+                Language::ALL,
+                |language| language.label().into(),
+            );
+            ui.add_space(7.0);
+            ui.label(locale::rich("Color theme").strong());
+            locale::row(ui, true, |ui| {
                 for &palette in Palette::ALL {
                     let selected = prefs.palette == palette;
                     let colors = palette.colors();
                     let accent = widgets::rgb(colors.accent);
                     let tile = egui::Button::new(
-                        RichText::new(palette.label())
+                        locale::rich(palette.label())
                             .color(widgets::NAV_TEXT)
                             .strong(),
                     )
@@ -121,9 +132,9 @@ impl StudyApp {
                     .corner_radius(widgets::CONTROL_RADIUS)
                     .min_size(egui::vec2(104.0, 36.0));
                     let response = ui.add(tile).on_hover_text(if selected {
-                        format!("{} color theme selected", palette.label())
+                        locale::message("{} color theme selected", &[&(palette.label())])
                     } else {
-                        format!("{} color theme", palette.label())
+                        locale::message("{} color theme", &[&(palette.label())])
                     });
                     ui.painter().circle_filled(
                         egui::pos2(response.rect.left() + 12.0, response.rect.center().y),
@@ -164,11 +175,11 @@ impl StudyApp {
                 egui::Slider::new(&mut prefs.scale_percent, 80..=150)
                     .suffix("%")
                     .step_by(5.0)
-                    .text("Interface size"),
+                    .text(locale::text("Interface size")),
             );
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                let label = ui.label(RichText::new("Accent color").strong());
+                let label = ui.label(locale::rich("Accent color").strong());
                 ui.color_edit_button_srgb(&mut prefs.accent)
                     .labelled_by(label.id);
                 if icons::action(ui, Icon::Undo, "Reset to theme accent").clicked() {
@@ -203,16 +214,16 @@ impl StudyApp {
                 );
             });
             ui.label(
-                RichText::new(
+                locale::rich(
                     "Keyboard shortcuts · Ctrl+1–5 opens a sidebar page. Ctrl+F opens Focus.",
                 )
                 .small()
                 .weak(),
             );
         });
-        egui::CollapsingHeader::new("Icon credits").show(ui, |ui| {
+        egui::CollapsingHeader::new(locale::text("Icon credits")).show(ui, |ui| {
             ui.hyperlink_to("Lucide icon library", "https://lucide.dev/");
-            ui.label(RichText::new(icons::LICENSE).small());
+            ui.label(locale::rich(icons::LICENSE).small());
         });
     }
 
@@ -236,10 +247,32 @@ impl StudyApp {
                 &mut prefs.offer_break,
                 "Offer a break after each saved session",
             );
-            ui.label(RichText::new("Quick countdown presets").strong());
-            ui.horizontal_wrapped(|ui| {
+            ui.label(locale::rich("Quick countdown presets").strong());
+            locale::row(ui, true, |ui| {
                 for (i, preset) in prefs.presets.iter_mut().enumerate() {
-                    widgets::minutes(ui, &format!("Preset {}", i + 1), preset, 1..=1440);
+                    widgets::minutes(
+                        ui,
+                        &locale::message("Preset {}", &[&(i + 1)]),
+                        preset,
+                        1..=1440,
+                    );
+                }
+            });
+        });
+        ui.add_space(6.0);
+        widgets::card(ui, |ui| {
+            widgets::title(ui, "Study plan presets");
+            ui.label(locale::text(
+                "These times are shown when you set a duration for a subject in your study plan.",
+            ));
+            locale::row(ui, true, |ui| {
+                for (index, preset) in prefs.plan_presets.iter_mut().enumerate() {
+                    widgets::minutes(
+                        ui,
+                        &locale::message("Preset {}", &[&(index + 1)]),
+                        preset,
+                        1..=1440,
+                    );
                 }
             });
         });
@@ -269,7 +302,9 @@ impl StudyApp {
             if self.settings.sound_preview_failed {
                 ui.colored_label(
                     ui.visuals().error_fg_color,
-                    "Couldn’t play the preview. Check your audio output and try again.",
+                    locale::text(
+                        "Couldn’t play the preview. Check your audio output and try again.",
+                    ),
                 );
             }
             widgets::select(
@@ -282,8 +317,8 @@ impl StudyApp {
             );
             ui.add(
                 egui::Slider::new(&mut prefs.checkpoint_seconds, 2..=30)
-                    .suffix(" sec")
-                    .text("Recovery checkpoint interval"),
+                    .suffix(locale::text(" sec"))
+                    .text(locale::text("Recovery checkpoint interval")),
             );
         });
     }
@@ -304,13 +339,13 @@ impl StudyApp {
             let mut hours = f64::from(timer.weekly_minutes) / 60.0;
             let changed = ui
                 .horizontal(|ui| {
-                    let label = ui.label("Weekly study target");
+                    let label = ui.label(locale::text("Weekly study target"));
                     ui.add(
                         egui::DragValue::new(&mut hours)
                             .range(0.0..=168.0)
                             .speed(0.25)
                             .max_decimals(3)
-                            .suffix(" hours"),
+                            .suffix(locale::text(" hours")),
                     )
                     .labelled_by(label.id)
                     .changed()
@@ -324,7 +359,7 @@ impl StudyApp {
             if icons::action(ui, Icon::Target, "Distribute evenly").clicked() {
                 distribute(timer, *first);
             }
-            ui.label(RichText::new("Changing the weekly target divides the time across all seven days. Adjust each day before saving.").weak());
+            ui.label(locale::rich("Changing the weekly target divides the time across all seven days. Adjust each day before saving.").weak());
             widgets::overline(ui, "DAILY TARGETS");
             for offset in 0..7 {
                 let day = (usize::from(*first) + offset) % 7;
@@ -336,10 +371,12 @@ impl StudyApp {
                 .map(|&minutes| u32::from(minutes))
                 .sum();
             ui.label(
-                RichText::new(format!(
+                locale::rich(locale::message(
                     "Daily targets add up to {}. Weekly target is {}.",
-                    model::duration(f64::from(total) * 60.0),
-                    model::duration(f64::from(timer.weekly_minutes) * 60.0)
+                    &[
+                        &(model::duration(f64::from(total) * 60.0)),
+                        &(model::duration(f64::from(timer.weekly_minutes) * 60.0)),
+                    ],
                 ))
                 .weak(),
             );
@@ -349,8 +386,8 @@ impl StudyApp {
     fn data_ui(&mut self, ui: &mut Ui) {
         widgets::card(ui, |ui| {
             widgets::title(ui, "Backup & export");
-            ui.label("A database export includes subjects, tasks, study history, breaks, study plans, preferences, and any focus checkpoint. Linked files stay in their original folders.");
-            ui.horizontal_wrapped(|ui| {
+            ui.label(locale::text("A database export includes subjects, tasks, study history, breaks, study plans, preferences, and any focus checkpoint. Linked files stay in their original folders."));
+            locale::row(ui, true, |ui| {
                 if widgets::primary_icon(ui, Icon::Download, "Export database").clicked() {
                     self.file(FileAction::ExportDatabase, ui.ctx());
                 }
@@ -359,8 +396,8 @@ impl StudyApp {
                 }
             });
             ui.separator();
-            ui.label("JSON backups and CSV history");
-            ui.horizontal_wrapped(|ui| {
+            ui.label(locale::text("JSON backups and CSV history"));
+            locale::row(ui, true, |ui| {
                 if icons::action(ui, Icon::Download, "Create full backup").clicked() {
                     self.file(FileAction::Backup, ui.ctx());
                 }

@@ -7,6 +7,7 @@ mod database;
 mod editors;
 mod focus;
 mod icons;
+mod locale;
 mod model;
 mod settings;
 mod storage;
@@ -26,6 +27,7 @@ fn main() {
             return;
         }
     };
+    locale::set(data.preferences.language);
     let mut viewport = egui::ViewportBuilder::default()
         .with_inner_size([1200.0, 850.0])
         .with_min_inner_size([760.0, 550.0]);
@@ -37,7 +39,7 @@ fn main() {
         ..Default::default()
     };
     if let Err(error) = eframe::run_native(
-        "Study Companion",
+        locale::translate("Study Companion"),
         options,
         Box::new(move |cc| {
             Ok(Box::new(app::StudyApp::new(

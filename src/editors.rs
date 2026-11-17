@@ -1,8 +1,9 @@
+use crate::locale;
+
 use std::collections::HashSet;
 
 use chrono::{Datelike, Local, NaiveDate, NaiveTime, TimeZone, Timelike};
-use eframe::egui::{self, Context, Frame, Margin, RichText, Ui};
-use egui_extras::DatePickerButton;
+use eframe::egui::{self, Context, Frame, Margin, Ui};
 use uuid::Uuid;
 
 use crate::{
@@ -168,7 +169,12 @@ impl StudyApp {
                     .corner_radius(widgets::DIALOG_RADIUS),
             )
             .show(ctx, |ui| {
-                let width = (size.x - 70.0).clamp(270.0, 530.0);
+                let max_width = if matches!(dialog, Dialog::PlanTime { .. }) {
+                    380.0
+                } else {
+                    530.0
+                };
+                let width = (size.x - 70.0).clamp(270.0, max_width);
                 let height = (size.y - 86.0).max(175.0);
                 ui.set_min_width(width);
                 ui.set_max_width(width);
@@ -176,31 +182,37 @@ impl StudyApp {
                 egui::ScrollArea::vertical()
                     .max_height(height)
                     .auto_shrink([false, true])
-                    .show(ui, |ui| match &mut dialog {
-                        Dialog::Pillar {
-                            draft,
-                            origin,
-                            creating,
-                            name_error,
-                            focus_name,
-                        } => {
-                            self.edit_pillar(ui, draft, *origin, *creating, name_error, focus_name)
-                        }
-                        Dialog::Task {
-                            draft,
-                            creating,
-                            date,
-                        } => self.edit_task(ui, draft, *creating, date),
-                        Dialog::Session(draft) => self.edit_session(ui, draft),
-                        Dialog::Details(id) => self.session_details(ui, *id),
-                        Dialog::BreakDetails(id) => self.break_details(ui, *id),
-                        Dialog::Subjects(picker) => self.choose_subjects(ui, picker),
-                        Dialog::PlanTime {
-                            day,
-                            subject,
-                            minutes,
-                        } => self.edit_plan_time(ui, *day, *subject, minutes),
-                        Dialog::Confirm(action) => self.confirm_ui(ui, action),
+                    .show(ui, |ui| {
+                        ui.with_layout(egui::Layout::top_down(locale::align()), |ui| {
+                            ui.set_width(width);
+                            match &mut dialog {
+                                Dialog::Pillar {
+                                    draft,
+                                    origin,
+                                    creating,
+                                    name_error,
+                                    focus_name,
+                                } => self.edit_pillar(
+                                    ui, draft, *origin, *creating, name_error, focus_name,
+                                ),
+                                Dialog::Task {
+                                    draft,
+                                    creating,
+                                    date,
+                                } => self.edit_task(ui, draft, *creating, date),
+                                Dialog::Session(draft) => self.edit_session(ui, draft),
+                                Dialog::Details(id) => self.session_details(ui, *id),
+                                Dialog::BreakDetails(id) => self.break_details(ui, *id),
+                                Dialog::Subjects(picker) => self.choose_subjects(ui, picker),
+                                Dialog::PlanTime {
+                                    day,
+                                    subject,
+                                    minutes,
+                                } => self.edit_plan_time(ui, *day, *subject, minutes),
+                                Dialog::Confirm(action) => self.confirm_ui(ui, action),
+                            }
+                        })
+                        .inner
                     })
                     .inner
             });
@@ -258,7 +270,7 @@ impl StudyApp {
                     ui.push_id(subject.id, |ui| {
                         let mut selected = picker.selected.contains(&subject.id);
                         let label = if subject.archived {
-                            format!("{} (archived)", subject.name)
+                            locale::message("{} (archived)", &[&(subject.name)])
                         } else {
                             subject.name.clone()
                         };
@@ -272,21 +284,24 @@ impl StudyApp {
                     });
                 }
                 if matches == 0 {
-                    ui.label("No matching subjects.");
+                    ui.label(locale::text("No matching subjects."));
                 }
             });
         let may_clear = !matches!(picker.purpose, SubjectPickerFor::Focus);
         let mut apply = false;
         let mut cancel = false;
-        ui.horizontal_wrapped(|ui| {
-            ui.label(format!("{} selected", picker.selected.len()));
+        locale::row(ui, true, |ui| {
+            ui.label(locale::text(locale::message(
+                "{} selected",
+                &[&(picker.selected.len())],
+            )));
             if !picker.selected.is_empty()
                 && icons::action(ui, Icon::Close, "Clear selection").clicked()
             {
                 picker.selected.clear();
             }
         });
-        ui.horizontal_wrapped(|ui| {
+        locale::row(ui, true, |ui| {
             apply = ui
                 .add_enabled_ui(may_clear || !picker.selected.is_empty(), |ui| {
                     widgets::primary_icon(ui, Icon::Done, "Apply selection").clicked()
@@ -360,13 +375,27 @@ impl StudyApp {
             return true;
         };
         form_heading(ui, "Plan study time", self.data.pillar_name(subject));
-        widgets::minutes(ui, "Planned time", minutes, 0..=1440);
-        ui.horizontal_wrapped(|ui| {
-            for preset in [15, 25, 45, 60, 90] {
-                ui.selectable_value(minutes, preset, model::duration(f64::from(preset) * 60.0));
+        widgets::card(ui, |ui| {
+            widgets::overline(ui, "Quick picks");
+            let presets = self.data.preferences.plan_presets;
+            for (index, preset) in presets.into_iter().enumerate() {
+                if !presets[..index].contains(&preset) {
+                    ui.radio_value(
+                        minutes,
+                        preset,
+                        locale::text(model::duration(f64::from(preset) * 60.0)),
+                    );
+                }
             }
-            ui.selectable_value(minutes, 0, "No time limit");
+            ui.radio_value(minutes, 0, locale::text("No planned time"));
         });
+        ui.add_space(6.0);
+        egui::CollapsingHeader::new(locale::text("Custom time"))
+            .default_open(*minutes != 0 && !self.data.preferences.plan_presets.contains(minutes))
+            .show(ui, |ui| {
+                widgets::minutes(ui, "Planned time", minutes, 0..=1440);
+            });
+        ui.add_space(6.0);
         let buttons = form_buttons(ui, "Save time");
         entry.planned_minutes = *minutes;
         buttons.cancel || (buttons.save && self.set_interest(day, subject, entry))
@@ -380,16 +409,16 @@ impl StudyApp {
         let start = model::time_label(entry.start, time_format);
         let end = model::time_label(entry.end, time_format);
         form_heading(ui, "Study break", &format!("{start} – {end}"));
-        ui.label(format!(
+        ui.label(locale::text(locale::message(
             "{} break",
-            model::duration(model::seconds_between(entry.start, entry.end))
-        ));
+            &[&(model::duration(model::seconds_between(entry.start, entry.end)))],
+        )));
         if self
             .rest
             .as_ref()
             .is_some_and(|rest| rest.entry.id == id && rest.remaining() > 0.0)
         {
-            ui.label("Break in progress");
+            ui.label(locale::text("Break in progress"));
         }
         icons::only(ui, Icon::Close, "Close").clicked()
     }
@@ -424,13 +453,13 @@ impl StudyApp {
             name_input.clone().labelled_by(feedback.id);
         }
         let submit_name = name_input.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        egui::CollapsingHeader::new("Description and color (optional)")
+        egui::CollapsingHeader::new(locale::text("Description and color (optional)"))
             .id_salt(draft.id)
             .default_open(!creating)
             .show(ui, |ui| {
                 widgets::text_field(ui, "Description", &mut draft.description, true);
-                ui.horizontal_wrapped(|ui| {
-                    let label = ui.label("Subject color");
+                locale::row(ui, true, |ui| {
+                    let label = ui.label(locale::text("Subject color"));
                     let mut color = draft.custom_color.unwrap_or(
                         widgets::PILLAR_COLORS[draft.color % widgets::PILLAR_COLORS.len()],
                     );
@@ -512,22 +541,17 @@ impl StudyApp {
             self.data.pillar_name(draft.pillar_id),
         );
         widgets::text_field(ui, "Task name", &mut draft.title, false);
-        ui.horizontal_wrapped(|ui| {
+        locale::row(ui, true, |ui| {
             let mut has_due = draft.due.is_some();
             widgets::checkbox(ui, &mut has_due, "Due date");
             if has_due {
-                ui.add(
-                    DatePickerButton::new(date)
-                        .id_salt("task-due")
-                        .show_icon(false)
-                        .format("%d %b %Y"),
-                );
+                widgets::date_picker(ui, date, "task-due", self.data.preferences.week_start);
                 draft.due = Some(*date);
             } else {
                 draft.due = None;
             }
         });
-        egui::CollapsingHeader::new("More task details")
+        egui::CollapsingHeader::new(locale::text("More task details"))
             .id_salt(draft.id)
             .default_open(!creating)
             .show(ui, |ui| {
@@ -584,31 +608,42 @@ impl StudyApp {
         let stamp = |time: Timestamp| {
             format!(
                 "{} · {}",
-                time.with_timezone(&Local).format("%a, %d %b %Y"),
+                locale::date(time.with_timezone(&Local).date_naive(), "%a, %d %b %Y"),
                 model::time_label(time, fmt)
             )
         };
         widgets::overline(ui, "SESSION DETAILS");
         widgets::title(ui, self.data.pillar_name(session.pillar_id));
-        ui.label(format!("Started · {}", stamp(session.start)));
-        ui.label(format!("Ended · {}", stamp(session.end)));
-        ui.label(format!(
+        ui.label(locale::text(locale::message(
+            "Started · {}",
+            &[&(stamp(session.start))],
+        )));
+        ui.label(locale::text(locale::message(
+            "Ended · {}",
+            &[&(stamp(session.end))],
+        )));
+        ui.label(locale::text(locale::message(
             "Active time · {} ({})",
-            model::duration(session.seconds()),
-            model::clock(session.seconds())
-        ));
-        ui.label(format!("Source · {}", session.source));
+            &[
+                &(model::duration(session.seconds())),
+                &(model::clock(session.seconds())),
+            ],
+        )));
+        ui.label(locale::text(locale::message(
+            "Source · {}",
+            &[&(session.source)],
+        )));
         ui.label(if session.intention.is_empty() {
-            "No intention recorded.".into()
+            String::from("No intention recorded.")
         } else {
-            format!("Intention · {}", session.intention)
+            locale::message("Intention · {}", &[&(session.intention)])
         });
         let task = self.data.task_name(session);
         if !task.is_empty() {
-            ui.label(format!("Task · {task}"));
+            ui.label(locale::text(locale::message("Task · {}", &[&(task)])));
         }
         let mut close = false;
-        ui.horizontal_wrapped(|ui| {
+        locale::row(ui, true, |ui| {
             if widgets::primary_icon(ui, Icon::Edit, "Edit session").clicked() {
                 self.dialog = Some(Dialog::session(
                     Some(session.clone()),
@@ -651,16 +686,19 @@ impl StudyApp {
                 .max_height(240.0)
                 .show(ui, |ui| {
                     if subjects.is_empty() {
-                        ui.label("No matching subjects.");
+                        ui.label(locale::text("No matching subjects."));
                     }
                     for subject in subjects {
                         let label = if subject.archived {
-                            format!("{} (archived)", subject.name)
+                            locale::message("{} (archived)", &[&(subject.name)])
                         } else {
                             subject.name.clone()
                         };
                         if ui
-                            .selectable_label(draft.pillar_id == subject.id, label)
+                            .selectable_label(
+                                draft.pillar_id == subject.id,
+                                locale::user_text(label),
+                            )
                             .clicked()
                         {
                             selected = Some(subject.id);
@@ -688,20 +726,20 @@ impl StudyApp {
             },
             "Use local dates and 24-hour times. Enter active minutes if you took breaks.",
         );
-        ui.horizontal_wrapped(|ui| {
-            ui.strong("Subject");
-            ui.label(self.data.pillar_name(draft.pillar_id));
+        locale::row(ui, true, |ui| {
+            ui.strong(locale::text("Subject"));
+            ui.label(locale::user_text(self.data.pillar_name(draft.pillar_id)));
             if icons::action(ui, Icon::Book, "Change subject").clicked() {
                 draft.subject_query = Some(String::new());
             }
         });
         ui.columns(2, |cols| {
-            cols[0].label("Start date");
-            cols[0].add(
-                DatePickerButton::new(&mut draft.start_date)
-                    .id_salt("session-from")
-                    .show_icon(false)
-                    .format("%d %b %Y"),
+            cols[0].label(locale::text("Start date"));
+            widgets::date_picker(
+                &mut cols[0],
+                &mut draft.start_date,
+                "session-from",
+                self.data.preferences.week_start,
             );
             widgets::text_field(
                 &mut cols[0],
@@ -709,12 +747,12 @@ impl StudyApp {
                 &mut draft.start_time,
                 false,
             );
-            cols[1].label("End date");
-            cols[1].add(
-                DatePickerButton::new(&mut draft.end_date)
-                    .id_salt("session-to")
-                    .show_icon(false)
-                    .format("%d %b %Y"),
+            cols[1].label(locale::text("End date"));
+            widgets::date_picker(
+                &mut cols[1],
+                &mut draft.end_date,
+                "session-to",
+                self.data.preferences.week_start,
             );
             widgets::text_field(&mut cols[1], "End time (HH:mm)", &mut draft.end_time, false);
         });
@@ -797,12 +835,14 @@ impl StudyApp {
         };
         form_heading(ui, title, description);
         if let Confirmation::Import(data) = action {
-            ui.label(format!(
+            ui.label(locale::text(locale::message(
                 "{} subjects · {} tasks · {} study sessions",
-                data.pillars.len(),
-                data.tasks.len(),
-                data.sessions.len()
-            ));
+                &[
+                    &(data.pillars.len()),
+                    &(data.tasks.len()),
+                    &(data.sessions.len()),
+                ],
+            )));
         }
         let icon = match action {
             Confirmation::Archive(_) => Icon::Archive,
@@ -1059,8 +1099,8 @@ fn upsert<T>(items: &mut Vec<T>, value: T, id: impl Fn(&T) -> Id) {
 }
 
 fn form_heading(ui: &mut Ui, title: &str, description: &str) {
-    ui.label(RichText::new(title).size(25.0).strong());
-    ui.label(RichText::new(description).weak());
+    ui.label(locale::rich(title).size(25.0).strong());
+    ui.label(locale::rich(description).weak());
     ui.add_space(6.0);
 }
 
@@ -1071,7 +1111,7 @@ struct FormButtons {
 
 fn form_buttons(ui: &mut Ui, label: &str) -> FormButtons {
     ui.add_space(6.0);
-    ui.horizontal_wrapped(|ui| FormButtons {
+    locale::row(ui, true, |ui| FormButtons {
         save: widgets::primary_icon(ui, Icon::Save, label).clicked(),
         cancel: icons::action(ui, Icon::Close, "Cancel").clicked(),
     })

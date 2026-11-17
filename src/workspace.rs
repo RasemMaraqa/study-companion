@@ -1,6 +1,8 @@
+use crate::locale;
+
 use std::path::{Path, PathBuf};
 
-use eframe::egui::{self, Button, RichText, Stroke, TextStyle, Ui, Vec2};
+use eframe::egui::{self, Button, Stroke, TextStyle, Ui, Vec2};
 
 use crate::{
     app::{FileAction, Screen, StudyApp},
@@ -25,15 +27,23 @@ impl StudyApp {
         let folder_action = folder_ui(ui, pillar);
         let mut task_action = None;
         widgets::card(ui, |ui| {
-            egui::CollapsingHeader::new("Tasks")
+            egui::CollapsingHeader::new(locale::text("Tasks"))
                 .id_salt(pillar.id)
                 .show(ui, |ui| {
-                    ui.horizontal_wrapped(|ui| {
+                    locale::row(ui, true, |ui| {
                         if widgets::primary_icon(ui, Icon::Add, "Add task").clicked() {
                             self.dialog = Some(Dialog::task(pillar.id, None));
                         }
-                        ui.selectable_value(&mut self.completed_tasks, false, "Active");
-                        ui.selectable_value(&mut self.completed_tasks, true, "Completed");
+                        ui.selectable_value(
+                            &mut self.completed_tasks,
+                            false,
+                            locale::text("Active"),
+                        );
+                        ui.selectable_value(
+                            &mut self.completed_tasks,
+                            true,
+                            locale::text("Completed"),
+                        );
                     });
                     let mut tasks: Vec<_> = self
                         .data
@@ -53,11 +63,11 @@ impl StudyApp {
                         )
                     });
                     if tasks.is_empty() {
-                        ui.label(if self.completed_tasks {
+                        ui.label(locale::text(if self.completed_tasks {
                             "No completed tasks."
                         } else {
                             "No open tasks."
-                        });
+                        }));
                     }
                     for task in tasks {
                         if let Some(action) = task_ui(ui, task) {
@@ -111,7 +121,7 @@ impl StudyApp {
             "Subjects",
             "Organize your classes, projects, and topics.",
         );
-        ui.horizontal_wrapped(|ui| {
+        locale::row(ui, true, |ui| {
             if widgets::primary_icon(ui, Icon::Add, "Add subject").clicked() {
                 self.dialog = Some(Dialog::pillar(
                     None,
@@ -119,8 +129,16 @@ impl StudyApp {
                     self.data.pillars.len(),
                 ));
             }
-            ui.selectable_value(&mut self.archived_pillars, false, "Active subjects");
-            ui.selectable_value(&mut self.archived_pillars, true, "Archived subjects");
+            ui.selectable_value(
+                &mut self.archived_pillars,
+                false,
+                locale::text("Active subjects"),
+            );
+            ui.selectable_value(
+                &mut self.archived_pillars,
+                true,
+                locale::text("Archived subjects"),
+            );
         });
         ui.add_space(6.0);
         let mut pillars: Vec<_> = self
@@ -136,7 +154,9 @@ impl StudyApp {
                     widgets::title(ui, "No archived subjects");
                 } else {
                     widgets::title(ui, "Your subjects start here");
-                    ui.label("Add a subject to organize study time by subject.");
+                    ui.label(locale::text(
+                        "Add a subject to organize study time by subject.",
+                    ));
                 }
             });
             return;
@@ -151,7 +171,7 @@ impl StudyApp {
             })
             .collect();
         if shown.is_empty() {
-            ui.label("No subjects match your search.");
+            ui.label(locale::text("No subjects match your search."));
             if icons::only(ui, Icon::Close, "Clear search").clicked() {
                 self.subject_search.clear();
             }
@@ -220,9 +240,9 @@ impl StudyApp {
         widgets::card(ui, |ui| {
             widgets::title(ui, &pillar.name);
             if !pillar.description.is_empty() {
-                ui.label(&pillar.description);
+                ui.label(locale::user_text(&pillar.description));
             }
-            ui.horizontal_wrapped(|ui| {
+            locale::row(ui, true, |ui| {
                 if pillar.archived {
                     if widgets::primary_icon(ui, Icon::Restore, "Restore subject").clicked()
                         && self.commit(|data| {
@@ -277,12 +297,12 @@ fn subject_tile(ui: &mut Ui, pillar: &Pillar, selected: bool, total: f64) -> boo
             egui::TextFormat::simple(title, ui.visuals().text_color()),
         );
         let detail = format!(
-            "\n{} studied{}",
-            model::duration(total),
+            "\n{}{}",
+            locale::message("{} studied", &[&model::duration(total)]),
             if pillar.folder.is_empty() {
                 ""
             } else {
-                " · Folder linked"
+                locale::translate(" · Folder linked")
             },
         );
         text.append(
@@ -333,16 +353,16 @@ fn subject_tile(ui: &mut Ui, pillar: &Pillar, selected: bool, total: f64) -> boo
 fn task_ui(ui: &mut Ui, task: &StudyTask) -> Option<WorkspaceAction> {
     ui.push_id(task.id, |ui| {
         ui.separator();
-        ui.strong(&task.title);
+        ui.strong(locale::user_text(&task.title));
         let today = model::today();
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new(task.status.label()).small());
+        locale::row(ui, true, |ui| {
+            ui.label(locale::rich(task.status.label()).small());
             ui.label(
-                RichText::new(format!("{} priority", task.priority.label()))
+                locale::rich(locale::message("{} priority", &[&(task.priority.label())]))
                     .small()
                     .weak(),
             );
-            let due = RichText::new(widgets::due_label(task.due, today)).small();
+            let due = locale::rich(widgets::due_label(task.due, today)).small();
             ui.label(if task.due.is_some_and(|d| d <= today) {
                 due.color(ui.visuals().error_fg_color).strong()
             } else {
@@ -350,13 +370,13 @@ fn task_ui(ui: &mut Ui, task: &StudyTask) -> Option<WorkspaceAction> {
             });
         });
         if !task.description.is_empty() {
-            ui.label(&task.description);
+            ui.label(locale::user_text(&task.description));
         }
         if !task.notes.is_empty() {
-            ui.label(RichText::new(format!("Notes · {}", task.notes)).weak());
+            ui.label(locale::rich(locale::message("Notes · {}", &[&(task.notes)])).weak());
         }
         let mut action = None;
-        ui.horizontal_wrapped(|ui| {
+        locale::row(ui, true, |ui| {
             if task.status == TaskStatus::Completed {
                 if icons::only(ui, Icon::Undo, "Reopen").clicked() {
                     action = Some(WorkspaceAction::Status(task.id, TaskStatus::ToDo));
@@ -387,17 +407,19 @@ fn folder_ui(ui: &mut Ui, pillar: &Pillar) -> Option<WorkspaceAction> {
         let linked = !pillar.folder.is_empty();
         let exists = linked && Path::new(&pillar.folder).is_dir();
         if linked {
-            ui.label(&pillar.folder);
-            ui.label(if exists {
+            ui.label(locale::user_text(&pillar.folder));
+            ui.label(locale::text(if exists {
                 "Folder available"
             } else {
                 "Folder unavailable · Relink to continue"
-            });
+            }));
         } else {
-            ui.label("Link the folder where you keep this subject’s files.");
+            ui.label(locale::text(
+                "Link the folder where you keep this subject’s files.",
+            ));
         }
         let mut action = None;
-        ui.horizontal_wrapped(|ui| {
+        locale::row(ui, true, |ui| {
             let label = if linked {
                 "Relink folder"
             } else {

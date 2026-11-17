@@ -1,9 +1,10 @@
 [package]
 name = "study-companion"
-version = "2.3.0"
+version = "2.4.0"
 edition = "2024"
 
 [dependencies]
+arabic = "0.2"
 atomicwrites = "0.4"
 chrono = { version = "0.4", features = ["serde"] }
 csv = "1"
@@ -16,6 +17,7 @@ rusqlite = { version = "0.41", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
+unicode-bidi = "0.3"
 uuid = { version = "1", features = ["serde", "v4", "v5"] }
 
 [target.'cfg(windows)'.dependencies]

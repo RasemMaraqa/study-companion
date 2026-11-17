@@ -1,8 +1,9 @@
+use crate::locale;
+
 use std::collections::HashSet;
 
 use chrono::{Datelike, Local, NaiveDate};
-use eframe::egui::{self, Align2, Button, FontId, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2};
-use egui_extras::DatePickerButton;
+use eframe::egui::{self, Align2, Button, FontId, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 
 use crate::{
     app::{Screen, StudyApp},
@@ -19,7 +20,7 @@ impl StudyApp {
             "Study history",
             "Review your sessions or add study time you tracked elsewhere.",
         );
-        ui.horizontal_wrapped(|ui| {
+        locale::row(ui, true, |ui| {
             if icons::tab(ui, Icon::Calendar, "Calendar", !self.activity_totals).clicked() {
                 self.activity_totals = false;
             }
@@ -40,10 +41,18 @@ impl StudyApp {
         } else {
             None
         };
-        ui.horizontal_wrapped(|ui| {
+        locale::row(ui, true, |ui| {
             if ui
                 .add_enabled_ui(self.activity_day.year() > 1900, |ui| {
-                    icons::only(ui, Icon::Previous, "Previous day")
+                    icons::only(
+                        ui,
+                        if locale::rtl() {
+                            Icon::Next
+                        } else {
+                            Icon::Previous
+                        },
+                        "Previous day",
+                    )
                 })
                 .inner
                 .clicked()
@@ -55,20 +64,28 @@ impl StudyApp {
             }
             if ui
                 .add_enabled_ui(self.activity_day.year() < 9998, |ui| {
-                    icons::only(ui, Icon::Next, "Next day")
+                    icons::only(
+                        ui,
+                        if locale::rtl() {
+                            Icon::Previous
+                        } else {
+                            Icon::Next
+                        },
+                        "Next day",
+                    )
                 })
                 .inner
                 .clicked()
             {
                 self.activity_day = model::add_days(self.activity_day, 1);
             }
-            ui.add(
-                DatePickerButton::new(&mut self.activity_day)
-                    .id_salt("activity-date")
-                    .show_icon(false)
-                    .format("%d %b %Y"),
+            widgets::date_picker(
+                ui,
+                &mut self.activity_day,
+                "activity-date",
+                self.data.preferences.week_start,
             )
-            .on_hover_text("Choose a calendar date");
+            .on_hover_text(locale::text("Choose a calendar date"));
             if widgets::primary_icon(ui, Icon::Add, "Log study time").clicked() {
                 self.dialog = Some(if self.data.pillars.is_empty() {
                     Dialog::pillar(None, Screen::Activity, 0)
@@ -81,28 +98,29 @@ impl StudyApp {
             self.activity_day = model::today();
         }
         let week = model::week_start(self.activity_day, self.data.preferences.week_start);
-        ui.horizontal_wrapped(|ui| {
+        locale::row(ui, true, |ui| {
             for offset in 0..7 {
                 let day = model::add_days(week, offset);
                 if (1900..=9998).contains(&day.year()) {
                     ui.selectable_value(
                         &mut self.activity_day,
                         day,
-                        day.format("%a %-d %b").to_string(),
+                        locale::text(locale::date(day, "%a %-d %b")),
                     );
                 }
             }
         });
         let filter_label = match self.activity_filter.len() {
             0 => "Subjects · All".into(),
-            1 => format!(
+            1 => locale::message(
                 "Subjects · {}",
-                self.data
-                    .pillar_name(preferred.expect("one filtered subject"))
+                &[&(self
+                    .data
+                    .pillar_name(preferred.expect("one filtered subject")))],
             ),
-            count => format!("Subjects · {count} selected"),
+            count => locale::message("Subjects · {} selected", &[&(count)]),
         };
-        ui.horizontal_wrapped(|ui| {
+        locale::row(ui, true, |ui| {
             if icons::action(ui, Icon::Filter, filter_label).clicked() {
                 self.dialog = Some(Dialog::subjects(
                     SubjectPickerFor::History,
@@ -115,11 +133,13 @@ impl StudyApp {
                 self.activity_filter.clear();
             }
         });
-        egui::CollapsingHeader::new("Search study history")
+        egui::CollapsingHeader::new(locale::text("Search study history"))
             .default_open(!self.activity_search.is_empty())
             .show(ui, |ui| {
                 widgets::search_field(ui, "Search sessions", &mut self.activity_search)
-                    .on_hover_text("Search by subject, intention, linked task, or date.");
+                    .on_hover_text(locale::text(
+                        "Search by subject, intention, linked task, or date.",
+                    ));
                 if !self.activity_search.is_empty()
                     && icons::only(ui, Icon::Close, "Clear search").clicked()
                 {
@@ -184,14 +204,14 @@ fn visible_sessions<'a>(
                 data.task_name(session),
                 session.task_title,
                 day,
-                day.format("%A %d %B %Y")
+                locale::date(day, "%A %d %B %Y")
             );
             for stamp in [session.start, session.end] {
                 let date = stamp.with_timezone(&Local).date_naive();
                 text.push_str(&format!(
                     " {} {} {}",
                     date,
-                    date.format("%A %d %B %Y"),
+                    locale::date(date, "%A %d %B %Y"),
                     date.format("%m/%d/%Y")
                 ));
             }
@@ -274,8 +294,8 @@ fn timeline_ui(
     sessions: &[&Session],
 ) -> Option<CalendarAction> {
     widgets::card(ui, |ui| {
-        widgets::title(ui, &day.format("%A, %B %-d, %Y").to_string());
-        ui.label(RichText::new("Select a block for details or an hour to log study time.").weak());
+        widgets::title(ui, &locale::date(day, "%A, %B %-d, %Y"));
+        ui.label(locale::rich("Select a block for details or an hour to log study time.").weak());
         let (start, end) = model::day_range(day);
         let now = model::now();
         let is_today = now >= start && now < end;
@@ -372,7 +392,7 @@ fn timeline_ui(
                     if stamp < now && ui.is_rect_visible(row) {
                         let response =
                             ui.interact(row, ui.id().with(("calendar-hour", hour)), Sense::click());
-                        let hint = format!("Log study time at {label}");
+                        let hint = locale::message("Log study time at {}", &[&(label)]);
                         response.widget_info(|| {
                             egui::WidgetInfo::labeled(
                                 egui::WidgetType::Button,
@@ -397,14 +417,14 @@ fn timeline_ui(
                             painter.text(
                                 row.right_center() - Vec2::new(10.0, 0.0),
                                 Align2::RIGHT_CENTER,
-                                "Log study time",
+                                locale::text("Log study time"),
                                 FontId::proportional(13.0),
                                 ui.visuals().text_color(),
                             );
                         }
                         if response
                             .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .on_hover_text(hint)
+                            .on_hover_text(locale::text(hint))
                             .clicked()
                         {
                             action = Some(CalendarAction::Log(stamp));
@@ -413,7 +433,7 @@ fn timeline_ui(
                     painter.text(
                         Pos2::new(rect.left() + 8.0, y + 5.0),
                         Align2::LEFT_TOP,
-                        label,
+                        locale::user_text(label),
                         FontId::proportional(13.0),
                         ui.visuals().weak_text_color(),
                     );
@@ -454,7 +474,7 @@ fn timeline_ui(
                         );
                         ui.push_id(slot.event, |ui| {
                             let button = Button::new(
-                                RichText::new(format!("{} · {range}", entry.label)).size(13.0),
+                                locale::rich(format!("{} · {range}", entry.label)).size(13.0),
                             )
                             .small()
                             .min_size(block.size())
@@ -462,7 +482,7 @@ fn timeline_ui(
                             .wrap_mode(egui::TextWrapMode::Truncate);
                             let response = ui
                                 .put(block, button)
-                                .on_hover_text(format!("{} · {range}", entry.label));
+                                .on_hover_text(locale::text(format!("{} · {range}", entry.label)));
                             if response.has_focus() {
                                 painter.rect_stroke(
                                     block.shrink(2.0),
@@ -488,16 +508,20 @@ fn history_ui(ui: &mut Ui, data: &Data, day: NaiveDate, sessions: &[&Session]) -
     widgets::card(ui, |ui| {
         widgets::title(ui, "Session history");
         ui.label(
-            RichText::new(format!(
-                "{} session{} shown",
-                sessions.len(),
-                if sessions.len() == 1 { "" } else { "s" }
-            ))
+            locale::rich(if locale::rtl() {
+                locale::message("{} sessions shown", &[&sessions.len()])
+            } else {
+                format!(
+                    "{} session{} shown",
+                    sessions.len(),
+                    if sessions.len() == 1 { "" } else { "s" }
+                )
+            })
             .small()
             .weak(),
         );
         if sessions.is_empty() {
-            ui.label("No sessions match this date and filter.");
+            ui.label(locale::text("No sessions match this date and filter."));
         }
         let mut selected = None;
         for session in sessions {
@@ -505,12 +529,14 @@ fn history_ui(ui: &mut Ui, data: &Data, day: NaiveDate, sessions: &[&Session]) -
                 continue;
             };
             ui.push_id(session.id, |ui| {
-                let label = format!(
+                let label = locale::message(
                     "{} · {} active",
-                    pillar.name,
-                    model::duration(session.between(start_of_day, end_of_day))
+                    &[
+                        &(pillar.name),
+                        &(model::duration(session.between(start_of_day, end_of_day))),
+                    ],
                 );
-                if ui.button(label).clicked() {
+                if ui.button(locale::text(label)).clicked() {
                     selected = Some(session.id);
                 }
                 let start = model::time_label(session.start, data.preferences.time_format);
@@ -518,15 +544,19 @@ fn history_ui(ui: &mut Ui, data: &Data, day: NaiveDate, sessions: &[&Session]) -
                 let spans = session.start.with_timezone(&Local).date_naive() != day
                     || session.end.with_timezone(&Local).date_naive() != day;
                 ui.label(
-                    RichText::new(format!(
+                    locale::rich(format!(
                         "{start} – {end}{}",
-                        if spans { " · Spans dates" } else { "" }
+                        if spans {
+                            locale::translate(" · Spans dates")
+                        } else {
+                            ""
+                        }
                     ))
                     .small()
                     .weak(),
                 );
                 if !session.intention.is_empty() {
-                    ui.label(&session.intention);
+                    ui.label(locale::user_text(&session.intention));
                 }
                 ui.separator();
             });
@@ -544,29 +574,29 @@ fn weekly_ui(ui: &mut Ui, data: &Data, day: NaiveDate) {
     widgets::card(ui, |ui| {
         widgets::overline(ui, "WEEK AT A GLANCE");
         widgets::title(ui, "Weekly review");
-        ui.label(format!(
+        ui.label(locale::user_text(format!(
             "{} – {}",
-            first.format("%d %b %Y"),
-            model::add_days(end, -1).format("%d %b %Y")
-        ));
+            locale::date(first, "%d %b %Y"),
+            locale::date(model::add_days(end, -1), "%d %b %Y")
+        )));
         widgets::target(ui, "Weekly target", total, data.settings.weekly_minutes);
         ui.separator();
         widgets::two(
             ui,
             |ui| {
-                ui.strong("By day");
+                ui.strong(locale::text("By day"));
                 for offset in 0..7 {
                     let day = model::add_days(first, offset);
                     widgets::target(
                         ui,
-                        &day.format("%a, %d %b").to_string(),
+                        &locale::date(day, "%a, %d %b"),
                         data.day_total(day),
                         data.settings.day_minutes[model::day_index(day)],
                     );
                 }
             },
             |ui| {
-                ui.strong("By subject");
+                ui.strong(locale::text("By subject"));
                 widgets::subject_totals(
                     ui,
                     data.subject_totals(Some((start_stamp, end_stamp))),
@@ -599,15 +629,15 @@ fn study_totals_ui(ui: &mut Ui, data: &Data) {
     let draw = |ui: &mut Ui, (label, seconds, target): (&str, f64, Option<u16>)| {
         widgets::card(ui, |ui| {
             ui.set_min_height(109.0);
-            ui.label(RichText::new(label).weak());
-            ui.label(RichText::new(model::duration(seconds)).heading().size(30.0));
+            ui.label(locale::rich(label).weak());
+            ui.label(locale::rich(model::duration(seconds)).heading().size(30.0));
             if let Some(minutes) = target.filter(|&minutes| minutes > 0) {
                 let goal = f64::from(minutes) * 60.0;
                 ui.label(
-                    RichText::new(if seconds >= goal {
-                        format!("Goal reached · {}", model::duration(goal))
+                    locale::rich(if seconds >= goal {
+                        locale::message("Goal reached · {}", &[&(model::duration(goal))])
                     } else {
-                        format!("Goal · {}", model::duration(goal))
+                        locale::message("Goal · {}", &[&(model::duration(goal))])
                     })
                     .small()
                     .weak(),
@@ -654,8 +684,8 @@ fn study_totals_ui(ui: &mut Ui, data: &Data) {
                 for row in metrics.chunks(2) {
                     ui.columns(2, |cols| {
                         for (col, (label, value)) in cols.iter_mut().zip(row) {
-                            col.label(RichText::new(value).heading().size(22.0));
-                            col.label(RichText::new(*label).small().weak());
+                            col.label(locale::rich(value).heading().size(22.0));
+                            col.label(locale::rich(*label).small().weak());
                         }
                     });
                 }
@@ -667,12 +697,15 @@ fn study_totals_ui(ui: &mut Ui, data: &Data) {
                 let totals = data.subject_totals(None);
                 if totals.is_empty() {
                     ui.label(
-                        RichText::new("Your subjects show up here after you log study time.")
-                            .weak(),
+                        locale::rich("Your subjects show up here after you log study time.").weak(),
                     );
                 }
                 for (pillar, seconds) in totals {
-                    ui.label(format!("{} · {}", pillar.name, model::duration(seconds)));
+                    ui.label(locale::user_text(format!(
+                        "{} · {}",
+                        pillar.name,
+                        model::duration(seconds)
+                    )));
                     widgets::meter(ui, seconds / lifetime, widgets::pillar_color(pillar));
                 }
             })

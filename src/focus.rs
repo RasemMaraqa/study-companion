@@ -1,6 +1,8 @@
+use crate::locale;
+
 use std::{collections::HashSet, time::Duration};
 
-use eframe::egui::{self, Color32, Frame, Margin, RichText, Ui};
+use eframe::egui::{self, Color32, Frame, Margin, Ui};
 use uuid::Uuid;
 
 use crate::{
@@ -55,7 +57,8 @@ impl StudyApp {
         let response = if ui.available_width() < 175.0 {
             icons::only(ui, Icon::Float, label)
         } else {
-            icons::action(ui, Icon::Float, label).on_hover_text("Show the clock above other apps")
+            icons::action(ui, Icon::Float, label)
+                .on_hover_text(locale::text("Show the clock above other apps"))
         };
         if response.clicked() {
             self.floating_timer = !self.floating_timer;
@@ -73,7 +76,7 @@ impl StudyApp {
             return;
         }
         let mut builder = egui::ViewportBuilder::default()
-            .with_title("Study Companion Timer")
+            .with_title(locale::translate("Study Companion Timer"))
             .with_inner_size(FLOATING_TIMER_SIZE)
             .with_resizable(false)
             .with_maximize_button(false)
@@ -154,12 +157,12 @@ impl StudyApp {
         }
         let (title, status, time) = parts;
         ui.vertical_centered(|ui| {
-            ui.add(egui::Label::new(RichText::new(title).strong()).truncate())
-                .on_hover_text(title);
+            ui.add(egui::Label::new(locale::rich(title).strong()).truncate())
+                .on_hover_text(locale::text(title));
             if let Some(time) = time {
-                ui.label(RichText::new(time).heading().size(36.0));
+                ui.label(locale::rich(time).heading().size(36.0));
             }
-            ui.label(RichText::new(status).small().weak());
+            ui.label(locale::rich(status).small().weak());
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
                 ui.horizontal(|ui| {
                     if let Some(label) = pause
@@ -279,8 +282,8 @@ impl StudyApp {
     }
 
     pub fn focus_ui(&mut self, ui: &mut Ui) {
-        ui.horizontal_wrapped(|ui| {
-            ui.heading("Focus");
+        locale::row(ui, true, |ui| {
+            ui.heading(locale::text("Focus"));
             let (icon, label) = if self.focus_only {
                 (Icon::Minimize, "Exit focus view")
             } else {
@@ -304,7 +307,7 @@ impl StudyApp {
             self.break_ui(ui);
             return;
         }
-        ui.horizontal_wrapped(|ui| {
+        locale::row(ui, true, |ui| {
             if icons::tab(ui, Icon::Book, "Study", !self.break_selected).clicked() {
                 self.break_selected = false;
             }
@@ -320,7 +323,9 @@ impl StudyApp {
         if self.data.pillars.iter().all(|p| p.archived) {
             widgets::card(ui, |ui| {
                 widgets::title(ui, "What are you studying?");
-                ui.label("Add a class, project, or topic to start your first session.");
+                ui.label(locale::text(
+                    "Add a class, project, or topic to start your first session.",
+                ));
                 if widgets::primary_icon(ui, Icon::Add, "Add a subject").clicked() {
                     self.dialog =
                         Some(Dialog::pillar(None, Screen::Focus, self.data.pillars.len()));
@@ -363,13 +368,13 @@ impl StudyApp {
         if let Some(id) = self.focus.pillar {
             self.focus.subjects.insert(id);
         }
-        ui.horizontal_wrapped(|ui| {
+        locale::row(ui, true, |ui| {
             for mode in [
                 FocusMode::Countdown,
                 FocusMode::Stopwatch,
                 FocusMode::DailyTarget,
             ] {
-                ui.selectable_value(&mut self.focus.mode, mode, mode.label());
+                ui.selectable_value(&mut self.focus.mode, mode, locale::text(mode.label()));
             }
         });
         widgets::adaptive_panels(ui, WIDE_FOCUS_WIDTH, 0.62, |ui, left| {
@@ -433,10 +438,10 @@ impl StudyApp {
 
     fn study_options(&mut self, ui: &mut Ui, pillars: &[(Id, String)]) {
         widgets::card(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.strong("Subject");
+            locale::row(ui, true, |ui| {
+                ui.strong(locale::text("Subject"));
                 if let Some(id) = self.focus.pillar.filter(|_| self.focus.subjects.len() <= 1) {
-                    ui.label(self.data.pillar_name(id));
+                    ui.label(locale::user_text(self.data.pillar_name(id)));
                 }
                 if icons::action(ui, Icon::Book, "Choose subjects").clicked() {
                     self.dialog = Some(Dialog::subjects(
@@ -446,13 +451,17 @@ impl StudyApp {
                 }
             });
             if self.focus.subjects.len() > 1 {
-                ui.horizontal_wrapped(|ui| {
+                locale::row(ui, true, |ui| {
                     for (id, name) in pillars
                         .iter()
                         .filter(|(id, _)| self.focus.subjects.contains(id))
                     {
                         if ui
-                            .selectable_value(&mut self.focus.pillar, Some(*id), name)
+                            .selectable_value(
+                                &mut self.focus.pillar,
+                                Some(*id),
+                                locale::user_text(name),
+                            )
                             .changed()
                         {
                             self.focus.task = None;
@@ -463,12 +472,12 @@ impl StudyApp {
             if self.focus.mode == FocusMode::Countdown {
                 ui.separator();
                 widgets::minutes(ui, "Study time", &mut self.focus.minutes, 1..=1440);
-                ui.horizontal_wrapped(|ui| {
+                locale::row(ui, true, |ui| {
                     for minutes in self.data.preferences.presets {
                         ui.selectable_value(
                             &mut self.focus.minutes,
                             minutes,
-                            format!("{minutes} min"),
+                            locale::user_text(model::duration(f64::from(minutes) * 60.0)),
                         );
                     }
                 });
@@ -490,9 +499,9 @@ impl StudyApp {
             self.focus.task = None;
         }
         if let Some(task) = tasks.iter().find(|task| Some(task.id) == self.focus.task) {
-            ui.label(format!("Task · {}", task.title));
+            ui.label(locale::text(locale::message("Task · {}", &[&(task.title)])));
         }
-        egui::CollapsingHeader::new("Session details (optional)")
+        egui::CollapsingHeader::new(locale::text("Session details (optional)"))
             .default_open(!self.focus.intention.is_empty())
             .show(ui, |ui| {
                 if !tasks.is_empty() {
@@ -605,9 +614,13 @@ impl StudyApp {
     fn break_options(&mut self, ui: &mut Ui) {
         widgets::card(ui, |ui| {
             widgets::minutes(ui, "Break length", &mut self.break_minutes, 1..=1440);
-            ui.horizontal_wrapped(|ui| {
+            locale::row(ui, true, |ui| {
                 for minutes in [5, 10, 15] {
-                    ui.selectable_value(&mut self.break_minutes, minutes, format!("{minutes} min"));
+                    ui.selectable_value(
+                        &mut self.break_minutes,
+                        minutes,
+                        locale::user_text(model::duration(f64::from(minutes) * 60.0)),
+                    );
                 }
                 if self.finish_message.is_some()
                     && icons::action(ui, Icon::History, "View study history").clicked()
@@ -627,12 +640,12 @@ impl StudyApp {
         let seconds = reading.elapsed;
         let caption = focus_status(clock.pending.mode, &reading);
         let note = if reached {
-            format!(
+            locale::message(
                 "{} studied · Finish or keep studying",
-                model::clock(seconds)
+                &[&(model::clock(seconds))],
             )
         } else if countdown {
-            format!("{} studied", model::clock(seconds))
+            locale::message("{} studied", &[&(model::clock(seconds))])
         } else {
             "Time studied".into()
         };
@@ -680,20 +693,26 @@ impl StudyApp {
                 widgets::card(ui, |ui| {
                     widgets::title(ui, "This session");
                     if wide || countdown {
-                        ui.strong(format!("{} studied", model::duration(seconds)));
+                        ui.strong(locale::text(locale::message(
+                            "{} studied",
+                            &[&(model::duration(seconds))],
+                        )));
                     }
                     if let Some(target) = reading.target {
-                        ui.label(format!("{} target", model::duration(target)));
+                        ui.label(locale::text(locale::message(
+                            "{} target",
+                            &[&(model::duration(target))],
+                        )));
                     }
                     if !task.is_empty() {
-                        ui.label(format!("Task · {task}"));
+                        ui.label(locale::text(locale::message("Task · {}", &[&(task)])));
                     }
                     if !session.intention.is_empty() {
-                        ui.label(&session.intention);
+                        ui.label(locale::user_text(&session.intention));
                     }
                 });
             } else if countdown {
-                ui.label(RichText::new(&note).weak());
+                ui.label(locale::rich(&note).weak());
             }
         });
         let (toggle, finish, keep) = actions;
@@ -715,20 +734,24 @@ impl StudyApp {
     fn recovery_ui(&mut self, ui: &mut Ui, pending: Pending) {
         widgets::card(ui, |ui| {
             widgets::title(ui, "Pick up where you left off");
-            ui.label(format!(
+            ui.label(locale::text(locale::message(
                 "{} · {} saved",
-                self.data.pillar_name(pending.session.pillar_id),
-                model::clock(pending.session.seconds())
+                &[
+                    &(self.data.pillar_name(pending.session.pillar_id)),
+                    &(model::clock(pending.session.seconds())),
+                ],
+            )));
+            ui.label(locale::text(
+                "Resume the timer or save the study time already recorded.",
             ));
-            ui.label("Resume the timer or save the study time already recorded.");
-            ui.horizontal_wrapped(|ui| {
+            locale::row(ui, true, |ui| {
                 if widgets::primary_icon(ui, Icon::Play, "Resume session").clicked() {
                     self.begin_clock(pending.clone(), true);
                 }
                 if ui
                     .add_enabled(
                         pending.session.seconds() > 0.0,
-                        egui::Button::new("Save recovered time"),
+                        egui::Button::new(locale::text("Save recovered time")),
                     )
                     .clicked()
                 {
@@ -859,19 +882,19 @@ fn timer_stage<R>(
                 }
                 visuals.widgets.active.bg_stroke = egui::Stroke::new(2.0_f32, Color32::WHITE);
                 ui.label(
-                    RichText::new(face.caption)
+                    locale::rich(face.caption)
                         .heading()
                         .size(19.0)
                         .color(Color32::WHITE),
                 );
                 ui.add_space(3.0);
                 ui.label(
-                    RichText::new(display)
+                    locale::rich(display)
                         .heading()
                         .size(digit_size)
                         .color(Color32::WHITE),
                 );
-                ui.label(RichText::new(face.detail).color(colors.on_dark));
+                ui.label(locale::rich(face.detail).color(colors.on_dark));
                 if let Some((elapsed, target)) = face.progress {
                     ui.add_space(4.0);
                     ui.add(

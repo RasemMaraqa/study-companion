@@ -1,6 +1,8 @@
+use crate::locale;
+
 use eframe::egui::{
     self, Color32, ComboBox, FontData, FontDefinitions, FontFamily, FontId, Frame, Margin,
-    ProgressBar, Response, RichText, Stroke, TextEdit, TextStyle, Ui, Vec2, Visuals,
+    ProgressBar, Response, Stroke, TextEdit, TextStyle, Ui, Vec2, Visuals,
 };
 
 use crate::{
@@ -89,6 +91,15 @@ pub fn set_typefaces(ctx: &egui::Context) {
                 "Segoe UI Semibold".into(),
                 FontData::from_owned(bytes).into(),
             );
+        }
+        if let Ok(bytes) = std::fs::read(directory.join("tahoma.ttf")) {
+            fonts
+                .font_data
+                .insert("Tahoma".into(), FontData::from_owned(bytes).into());
+            for family in [FontFamily::Proportional, FontFamily::Monospace] {
+                let fallbacks = fonts.families.entry(family).or_default();
+                fallbacks.insert(1.min(fallbacks.len()), "Tahoma".into());
+            }
         }
     }
     let mut headings = fonts.families[&FontFamily::Proportional].clone();
@@ -279,7 +290,7 @@ fn filled_action(ui: &mut Ui, icon: Icon, text: String, fill: Color32) -> Respon
         ] {
             state.fg_stroke.color = ink;
         }
-        let label = RichText::new(text)
+        let label = locale::rich(text)
             .font(FontId::new(15.0, heading_family()))
             .color(ink);
         let min_size = Vec2::new(0.0, 43.0);
@@ -298,20 +309,20 @@ fn filled_action(ui: &mut Ui, icon: Icon, text: String, fill: Color32) -> Respon
 }
 
 pub fn heading(ui: &mut Ui, title: &str, detail: &str) {
-    ui.heading(title);
+    ui.heading(locale::text(title));
     if !detail.is_empty() {
-        ui.label(RichText::new(detail).weak());
+        ui.label(locale::rich(detail).weak());
     }
     ui.add_space(12.0);
 }
 
 pub fn overline(ui: &mut Ui, text: &str) {
     let color = ui.visuals().hyperlink_color;
-    ui.label(RichText::new(text).size(11.0).color(color).strong());
+    ui.label(locale::rich(text).size(11.0).color(color).strong());
 }
 
 pub fn title(ui: &mut Ui, text: &str) {
-    ui.label(RichText::new(text).heading().size(21.0).strong());
+    ui.label(locale::rich(text).heading().size(21.0).strong());
 }
 
 pub fn subject_dot(ui: &mut Ui, pillar: &Pillar) {
@@ -322,17 +333,21 @@ pub fn subject_dot(ui: &mut Ui, pillar: &Pillar) {
 
 pub fn subject_totals(ui: &mut Ui, totals: Vec<(&Pillar, f64)>, empty: &str) {
     if totals.is_empty() {
-        ui.label(RichText::new(empty).weak());
+        ui.label(locale::rich(empty).weak());
     }
     for (pillar, seconds) in totals {
-        ui.horizontal_wrapped(|ui| {
+        locale::row(ui, true, |ui| {
             subject_dot(ui, pillar);
-            ui.label(format!(
+            ui.label(locale::user_text(format!(
                 "{}{} · {}",
                 pillar.name,
-                if pillar.archived { " (archived)" } else { "" },
+                if pillar.archived {
+                    locale::translate(" (archived)")
+                } else {
+                    ""
+                },
                 duration(seconds),
-            ));
+            )));
         });
     }
 }
@@ -349,8 +364,17 @@ pub fn card<R>(ui: &mut Ui, draw: impl FnOnce(&mut Ui) -> R) -> R {
         .corner_radius(CARD_RADIUS)
         .inner_margin(Margin::same(inset))
         .show(ui, |ui| {
-            ui.set_min_width((width - f32::from(inset) * 2.0 - 2.0).max(0.0));
-            draw(ui)
+            let content_width = (width - f32::from(inset) * 2.0 - 2.0).max(0.0);
+            ui.set_min_width(content_width);
+            if locale::rtl() {
+                ui.with_layout(egui::Layout::top_down(egui::Align::RIGHT), |ui| {
+                    ui.set_width(content_width);
+                    draw(ui)
+                })
+                .inner
+            } else {
+                draw(ui)
+            }
         })
         .inner
 }
@@ -371,6 +395,29 @@ fn edit_field(
     icon: Option<Icon>,
 ) -> Response {
     let label = field_label(ui, label);
+    let id = label.id.with("text-entry");
+    let focused = ui.memory(|memory| memory.has_focus(id));
+    let rtl = locale::rtl();
+    let mut layout_text = |ui: &Ui, text: &dyn egui::TextBuffer, wrap_width| {
+        let text = text.as_str();
+        let shown = if focused {
+            std::borrow::Cow::Borrowed(text)
+        } else {
+            locale::visual(text)
+        };
+        let mut job = egui::text::LayoutJob::simple(
+            shown.into_owned(),
+            TextStyle::Body.resolve(ui.style()),
+            ui.visuals().text_color(),
+            wrap_width,
+        );
+        job.halign = if rtl {
+            egui::Align::RIGHT
+        } else {
+            egui::Align::LEFT
+        };
+        ui.fonts_mut(|fonts| fonts.layout_job(job))
+    };
     let edit = if multiline {
         TextEdit::multiline(text).desired_rows(2)
     } else {
@@ -383,9 +430,26 @@ fn edit_field(
             top: 10,
             bottom: 10,
         };
-        ui.add(edit.margin(margin).desired_width(f32::INFINITY))
-            .labelled_by(label.id)
+        ui.add(
+            edit.id(id)
+                .horizontal_align(locale::align())
+                .layouter(&mut layout_text)
+                .margin(margin)
+                .desired_width(f32::INFINITY),
+        )
+        .labelled_by(label.id)
     });
+    if focused && matches!(locale::visual(text), std::borrow::Cow::Owned(_)) {
+        ui.label(
+            locale::rich(format!(
+                "{} · {}",
+                locale::translate("Arabic text preview"),
+                text
+            ))
+            .weak()
+            .small(),
+        );
+    }
     if let Some(icon) = icon {
         icon.paint(
             ui,
@@ -397,8 +461,96 @@ fn edit_field(
     response
 }
 
+pub fn date_picker(ui: &mut Ui, day: &mut chrono::NaiveDate, id: &str, week_start: u8) -> Response {
+    use crate::model::{add_days, week_start as start_of_week};
+    use chrono::Datelike;
+    const SHORT_DAYS: [&str; 7] = ["ن", "ث", "ر", "خ", "ج", "س", "ح"];
+
+    if !locale::rtl() {
+        return ui.add(
+            egui_extras::DatePickerButton::new(day)
+                .id_salt(id)
+                .show_icon(false)
+                .format("%d %b %Y"),
+        );
+    }
+    let mut response = ui
+        .push_id(id, |ui| {
+            icons::action(ui, Icon::Calendar, locale::date(*day, "%d %b %Y"))
+        })
+        .inner;
+    let month_id = response.id.with("month");
+    let selected_month = day.with_day(1).expect("first of month");
+    let mut month = ui
+        .data(|data| data.get_temp(month_id))
+        .unwrap_or(selected_month);
+    if response.clicked() {
+        month = selected_month;
+    }
+    let mut picked = None;
+    egui::Popup::menu(&response)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.set_width(280.0);
+            locale::row(ui, false, |ui| {
+                if icons::only(ui, Icon::Next, "Previous month").clicked() {
+                    if let Some(previous) = month
+                        .checked_sub_months(chrono::Months::new(1))
+                        .filter(|d| d.year() >= 1900)
+                    {
+                        month = previous;
+                    }
+                }
+                ui.label(locale::rich(locale::month_year(month)).strong());
+                if icons::only(ui, Icon::Previous, "Next month").clicked() {
+                    if let Some(next) = month
+                        .checked_add_months(chrono::Months::new(1))
+                        .filter(|d| d.year() <= 9998)
+                    {
+                        month = next;
+                    }
+                }
+            });
+            locale::row(ui, false, |ui| {
+                for offset in 0..7 {
+                    ui.add_sized(
+                        [32.0, 22.0],
+                        egui::Label::new(SHORT_DAYS[(usize::from(week_start) + offset) % 7]),
+                    );
+                }
+            });
+            let first = start_of_week(month, week_start);
+            for row in 0..6 {
+                locale::row(ui, false, |ui| {
+                    for offset in 0..7 {
+                        let date = add_days(first, row * 7 + offset);
+                        let button = egui::Button::new(date.day().to_string())
+                            .small()
+                            .selected(date == *day);
+                        if ui
+                            .add_enabled(
+                                date.month() == month.month(),
+                                button.min_size(egui::vec2(32.0, 25.0)),
+                            )
+                            .clicked()
+                        {
+                            picked = Some(date);
+                            ui.close();
+                        }
+                    }
+                });
+            }
+        });
+    ui.data_mut(|data| data.insert_temp(month_id, month));
+    if let Some(date) = picked.filter(|date| *date != *day) {
+        *day = date;
+        response.mark_changed();
+    }
+    response
+}
+
 fn field_label(ui: &mut Ui, text: &str) -> Response {
-    ui.label(RichText::new(text).font(FontId::new(14.0, heading_family())))
+    ui.label(locale::rich(text).font(FontId::new(14.0, heading_family())))
 }
 
 fn field_style<R>(ui: &mut Ui, draw: impl FnOnce(&mut Ui) -> R) -> R {
@@ -423,7 +575,7 @@ fn field_style<R>(ui: &mut Ui, draw: impl FnOnce(&mut Ui) -> R) -> R {
     .inner
 }
 
-pub fn checkbox(ui: &mut Ui, checked: &mut bool, label: impl Into<egui::WidgetText>) -> Response {
+pub fn checkbox(ui: &mut Ui, checked: &mut bool, label: impl AsRef<str>) -> Response {
     let outline = field_outline(ui);
     ui.scope(|ui| {
         let visuals = &mut ui.visuals_mut().widgets;
@@ -437,7 +589,7 @@ pub fn checkbox(ui: &mut Ui, checked: &mut bool, label: impl Into<egui::WidgetTe
                 widget.bg_stroke = Stroke::new(1.0_f32, outline);
             }
         }
-        ui.checkbox(checked, label)
+        ui.checkbox(checked, locale::text(label))
     })
     .inner
 }
@@ -458,10 +610,10 @@ pub fn select<T: Copy + PartialEq>(
     field_style(ui, |ui| {
         ComboBox::from_id_salt(id)
             .width(ui.available_width().min(340.0))
-            .selected_text(name(*value))
+            .selected_text(locale::text(name(*value)))
             .show_ui(ui, |ui| {
                 for &option in options {
-                    ui.selectable_value(value, option, name(option));
+                    ui.selectable_value(value, option, locale::text(name(option)));
                 }
             })
             .response
@@ -475,10 +627,14 @@ pub fn minutes(
     value: &mut u16,
     range: std::ops::RangeInclusive<u16>,
 ) -> Response {
-    ui.horizontal(|ui| {
+    locale::row(ui, false, |ui| {
         let label = field_label(ui, label);
         field_style(ui, |ui| {
-            ui.add(egui::DragValue::new(value).range(range).suffix(" min"))
+            ui.add(
+                egui::DragValue::new(value)
+                    .range(range)
+                    .suffix(locale::text(" min")),
+            )
         })
         .labelled_by(label.id)
     })
@@ -497,14 +653,14 @@ pub fn meter(ui: &mut Ui, ratio: f64, fill: Color32) {
 pub fn target(ui: &mut Ui, label: &str, seconds: f64, minutes: u16) {
     let goal = f64::from(minutes) * 60.0;
     let amount = if minutes == 0 {
-        format!("{} studied · No target", duration(seconds))
+        locale::message("{} studied · No target", &[&(duration(seconds))])
     } else if seconds >= goal {
-        format!("{} / {} · Met", duration(seconds), duration(goal))
+        locale::message("{} / {} · Met", &[&(duration(seconds)), &(duration(goal))])
     } else {
         format!("{} / {}", duration(seconds), duration(goal))
     };
-    ui.label(RichText::new(label).strong());
-    ui.label(RichText::new(amount).small().weak());
+    ui.label(locale::rich(label).strong());
+    ui.label(locale::rich(amount).small().weak());
     if goal > 0.0 {
         meter(ui, seconds / goal, accent(ui));
     }
@@ -517,8 +673,9 @@ pub fn two(ui: &mut Ui, left: impl FnOnce(&mut Ui), right: impl FnOnce(&mut Ui))
         right(ui);
     } else {
         ui.columns(2, |cols| {
-            left(&mut cols[0]);
-            right(&mut cols[1]);
+            let first = usize::from(locale::rtl());
+            left(&mut cols[first]);
+            right(&mut cols[1 - first]);
         });
     }
 }
@@ -542,12 +699,12 @@ pub fn adaptive_panels(
     let item_gap = ui.spacing().item_spacing.x;
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = gap;
-        ui.vertical(|ui| {
+        ui.with_layout(egui::Layout::top_down(locale::align()), |ui| {
             ui.spacing_mut().item_spacing.x = item_gap;
             ui.set_width(left);
             draw(ui, true);
         });
-        ui.vertical(|ui| {
+        ui.with_layout(egui::Layout::top_down(locale::align()), |ui| {
             ui.spacing_mut().item_spacing.x = item_gap;
             ui.set_width(available - left - gap);
             draw(ui, false);
@@ -558,16 +715,19 @@ pub fn adaptive_panels(
 pub fn due_label(day: Option<chrono::NaiveDate>, today: chrono::NaiveDate) -> String {
     use chrono::Datelike;
     let date = |day: chrono::NaiveDate| {
-        day.format(if day.year() == today.year() {
-            "%b %-d"
-        } else {
-            "%b %-d, %Y"
-        })
+        locale::date(
+            day,
+            if day.year() == today.year() {
+                "%b %-d"
+            } else {
+                "%b %-d, %Y"
+            },
+        )
     };
     match day {
-        Some(d) if d < today => format!("Overdue since {}", date(d)),
+        Some(d) if d < today => locale::message("Overdue since {}", &[&(date(d))]),
         Some(d) if d == today => "Due today".into(),
-        Some(d) => format!("Due {}", date(d)),
+        Some(d) => locale::message("Due {}", &[&(date(d))]),
         None => "No due date".into(),
     }
 }

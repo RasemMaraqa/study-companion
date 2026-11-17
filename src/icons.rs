@@ -1,3 +1,5 @@
+use crate::locale;
+
 use eframe::egui::{
     self, Align2, Atom, Button, Color32, FontData, FontDefinitions, FontFamily, FontId, Pos2, Rect,
     Response, RichText, Ui, Vec2, WidgetInfo, WidgetType,
@@ -78,7 +80,7 @@ pub fn action(ui: &mut Ui, icon: Icon, label: impl Into<String>) -> Response {
     button(
         ui,
         icon,
-        Some(RichText::new(label.into())),
+        Some(locale::rich(label.into())),
         Vec2::ZERO,
         false,
     )
@@ -87,18 +89,24 @@ pub fn action(ui: &mut Ui, icon: Icon, label: impl Into<String>) -> Response {
 pub fn only(ui: &mut Ui, icon: Icon, label: &str) -> Response {
     let size = ui.spacing().interact_size.y.max(36.0);
     let response = button(ui, icon, None, Vec2::splat(size), false);
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, response.enabled(), label));
-    response.on_hover_text(label)
+    response.widget_info(|| {
+        WidgetInfo::labeled(
+            WidgetType::Button,
+            response.enabled(),
+            locale::translate(label),
+        )
+    });
+    response.on_hover_text(locale::text(label))
 }
 
 pub fn tab(ui: &mut Ui, icon: Icon, label: &str, selected: bool) -> Response {
-    let response = button(ui, icon, Some(RichText::new(label)), Vec2::ZERO, selected);
+    let response = button(ui, icon, Some(locale::rich(label)), Vec2::ZERO, selected);
     response.widget_info(|| {
         WidgetInfo::selected(
             WidgetType::SelectableLabel,
             response.enabled(),
             selected,
-            label,
+            locale::translate(label),
         )
     });
     response
@@ -114,6 +122,7 @@ pub fn button(
     let id = egui::Id::new("lucide-glyph");
     let slot = Atom::custom(id, Vec2::splat(SIZE));
     let result = match label {
+        Some(label) if locale::rtl() => Button::new((label, slot)),
         Some(label) => Button::new((slot, label)),
         None => Button::new(slot),
     }

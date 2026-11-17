@@ -1,0 +1,403 @@
+Today	اليوم
+Study history	سجل الدراسة
+Subjects	المواد
+Settings	الإعدادات
+Focus	التركيز
+Study	دراسة
+Companion	الدراسة
+Studying	عم تدرس
+Paused	متوقّف مؤقتًا
+Break · {}	استراحة · {}
+Break complete	خلصت الاستراحة
+Session to recover	في جلسة محفوظة
+Your study data was imported from the previous version.	جبنالك بيانات دراستك من النسخة القديمة.
+Could not save your changes. {}	ما قدرنا نحفظ التغييرات. {}
+The timer could not save a checkpoint. {}	المؤقّت ما قدر يحفظ الوقت. {}
+Could not save today’s study plan. {}	ما قدرنا نحفظ خطة اليوم. {}
+Study for a moment before saving the session.	ادرس شوي قبل ما تحفظ الجلسة.
+Finish or discard the current focus session before importing a database.	خلّص جلسة التركيز الحالية أو الغيها قبل ما تستورد قاعدة بيانات.
+Create Study Companion backup	اعمل نسخة احتياطية
+Study Companion backup	نسخة رفيق الدراسة
+Restore Study Companion backup	رجّع نسخة رفيق الدراسة
+Export Study Companion database	صدّر قاعدة بيانات رفيق الدراسة
+Study Companion database	قاعدة بيانات رفيق الدراسة
+Import Study Companion database	استورد قاعدة بيانات رفيق الدراسة
+SQLite databases	قواعد بيانات SQLite
+Export study history	صدّر سجل الدراسة
+Link a study folder	اربط مجلّد للمادة
+Open a study file	افتح ملف دراسة
+The Windows file picker could not return a selection.	ويندوز ما قدر يختار الملف.
+Database exported.	تصدّرت قاعدة البيانات.
+Backup saved.	انحفظت النسخة الاحتياطية.
+Study history exported.	تصدّر سجل الدراسة.
+Folder linked.	انربط المجلّد.
+The file operation could not be completed. {}	ما قدرنا نكمّل العملية عالملف. {}
+Windows could not open this item. {}	ويندوز ما قدر يفتح هاد العنصر. {}
+The timer checkpoint could not be saved. Check that your local data folder is writable.	ما قدرنا نحفظ وقت المؤقّت. تأكّد إنك بتقدر تكتب بمجلّد بيانات التطبيق.
+Waiting for the Windows file picker…	بانتظار اختيار الملف من ويندوز…
+You’re studying	عم تدرس
+Session paused	وقفت الجلسة مؤقتًا
+Return to timer	ارجع للمؤقّت
+Pick up where you left off	كمّل من وين وقفت
+Your last session is ready to resume.	بتقدر تكمّل آخر جلسة.
+Open saved session	افتح الجلسة المحفوظة
+Take a breather	خذ نفس
+Return when you’re ready to study again.	ارجع بس تكون جاهز تدرس.
+Return to break	ارجع للاستراحة
+Open Focus	افتح التركيز
+Up next in your study plan · {} planned	المادة الجاية بالخطة · مخصص إلها {}
+Up next in your study plan	المادة الجاية بخطتك
+Open in Focus	افتح بالتركيز
+Ready for a study session?	جاهز تدرس؟
+Pick a subject and start the timer when you’re ready.	اختار مادة وشغّل المؤقّت بس تكون جاهز.
+Set up a session	جهّز جلسة
+What are you studying?	شو عم تدرس؟
+Add a class, project, or topic to start planning and tracking your study time.	ضيف مادة أو مشروع عشان تخطّط وتتابع وقت دراستك.
+Add your first subject	ضيف أول مادة
+Study plan	خطة الدراسة
+What would you like to study today?	شو بدك تدرس اليوم؟
+Open this subject in Focus	افتح هالمادة بالتركيز
+Set time for {}	حدد وقت لـ {}
+Edit planned time for {}	غيّر الوقت المخصّص لـ {}
+Undo completion for {}	رجّع {} للخطة
+Mark {} done	علّم {} كمخلّصة
+Done	خلصت
+Choose subjects	اختار المواد
+Study time by subject	وقت الدراسة لكل مادة
+No study time logged today.	لسّه ما سجّلت وقت دراسة اليوم.
+Review your sessions or add study time you tracked elsewhere.	راجع جلساتك، أو سجّل وقت درست فيه برا التطبيق.
+Calendar	التقويم
+Totals	الإحصائيات
+Previous day	اليوم اللي قبل
+Next day	اليوم اللي بعد
+Choose a calendar date	اختار تاريخ
+Log study time	سجّل وقت دراسة
+Subjects · All	المواد · الكل
+Subjects · {}	المواد · {}
+Subjects · {} selected	المواد المختارة · {}
+Clear subject filter	الغي فلتر المواد
+Search study history	دوّر بسجل الدراسة
+Search sessions	دوّر عالجلسات
+Search by subject, intention, linked task, or date.	دوّر حسب المادة أو هدف الجلسة أو المهمة أو التاريخ.
+Clear search	امسح البحث
+Select a block for details or an hour to log study time.	اكبس على جلسة لتشوف تفاصيلها، أو على ساعة فاضية لتسجّل وقت دراسة.
+Jump to current time	روح للوقت الحالي
+Break	استراحة
+Log study time at {}	سجّل دراسة الساعة {}
+Session history	الجلسات المسجّلة
+No sessions match this date and filter.	ما في جلسات بتطابق هالتاريخ والفلتر.
+ · Spans dates	 · على أكتر من يوم
+WEEK AT A GLANCE	هالأسبوع
+Weekly review	ملخّص الأسبوع
+Weekly target	هدف الأسبوع
+By day	حسب اليوم
+By subject	حسب المادة
+No study logged for this week.	لسّه ما سجّلت دراسة هالأسبوع.
+This week	هالأسبوع
+All time	من أول ما بلّشت
+Goal reached · {}	حقّقت الهدف · {}
+Goal · {}	الهدف · {}
+Study record	إحصائيات الدراسة
+Days studied	أيام درست فيها
+Sessions logged	جلسات سجّلتها
+Average session	متوسّط وقت الجلسة
+Longest session	أطول جلسة
+All-time study by subject	مجموع وقت الدراسة لكل مادة
+Your subjects show up here after you log study time.	موادك بتبين هون بعد ما تسجّل وقت دراسة.
+Choose subjects for today	اختار مواد اليوم
+Select everything you’d like to study today.	اختار كل شي بدك تدرسه اليوم.
+Choose subjects for Focus	اختار مواد التركيز
+Select subjects for your next sessions. The timer tracks one subject at a time.	اختار مواد جلساتك الجاية. المؤقّت بحسب مادة وحدة بكل جلسة.
+Filter by subject	فلتر حسب المادة
+Clear your selection to see sessions from all subjects.	الغي الاختيار عشان تشوف جلسات كل المواد.
+Search subjects	دوّر عالمواد
+No matching subjects.	ما في مواد بتطابق البحث.
+Clear selection	الغي الاختيار
+Apply selection	ثبّت الاختيار
+Cancel	الغي
+Plan study time	حدّد وقت الدراسة
+Planned time	الوقت المخصّص
+No planned time	بدون مدة بالخطة
+Save time	احفظ الوقت
+Study break	استراحة دراسة
+Break in progress	الاستراحة شغّالة
+Close	سكّر
+Add subject	ضيف مادة
+Edit subject	عدّل المادة
+For example, Biology, Spanish, or Exam prep.	زي الأحياء، الإسباني، أو التحضير للامتحان.
+Subject name	اسم المادة
+Description and color (optional)	الوصف واللون (اختياري)
+Description	الوصف
+Subject color	لون المادة
+Use default color	استخدم اللون الأساسي
+Save subject	احفظ المادة
+Enter a name for this subject.	اكتب اسم للمادة.
+A subject already uses this name. Choose a different name.	في مادة بهالاسم. اختار اسم ثاني.
+Subject saved.	انحفظت المادة.
+Add task	ضيف مهمة
+Edit task	عدّل المهمة
+Task name	اسم المهمة
+Due date	موعد التسليم
+More task details	تفاصيل المهمة
+Description (optional)	الوصف (اختياري)
+Notes (optional)	ملاحظات (اختياري)
+Priority	الأولوية
+Status	الحالة
+Save task	احفظ المهمة
+Enter a task title.	اكتب عنوان للمهمة.
+Task saved.	انحفظت المهمة.
+SESSION DETAILS	تفاصيل الجلسة
+Started · {}	بلّشت · {}
+Ended · {}	خلصت · {}
+Active time · {} ({})	وقت الدراسة · {} ({})
+Source · {}	طريقة التسجيل · {}
+No intention recorded.	ما سجّلت هدف لهاي الجلسة.
+Intention · {}	هدف الجلسة · {}
+Task · {}	المهمة · {}
+Edit session	عدّل الجلسة
+Delete session	احذف الجلسة
+Choose a subject	اختار مادة
+Each study entry belongs to one subject.	كل جلسة دراسة إلها مادة وحدة.
+Back to session	ارجع للجلسة
+Edit study session	عدّل جلسة الدراسة
+Log study manually	سجّل دراسة يدويًا
+Use local dates and 24-hour times. Enter active minutes if you took breaks.	استخدم تاريخ جهازك ووقت بنظام 24 ساعة. إذا أخذت استراحات، اكتب دقايق الدراسة الفعلية.
+Subject	المادة
+Change subject	غيّر المادة
+Start date	تاريخ البداية
+Start time (HH:mm)	وقت البداية (HH:mm)
+End date	تاريخ النهاية
+End time (HH:mm)	وقت النهاية (HH:mm)
+Active minutes (blank uses full interval)	دقايق الدراسة (اتركه فاضي لحساب كل الفترة)
+Intention (optional)	هدف الجلسة (اختياري)
+Task (optional)	المهمة (اختياري)
+Save session	احفظ الجلسة
+Study session updated.	تعدّلت جلسة الدراسة.
+Study session logged.	تسجّلت جلسة الدراسة.
+Remove task?	تحذف المهمة؟
+The task will be removed from its subject. Past sessions keep the task name.	المهمة رح تنحذف من المادة، واسمها رح يضلّ بالجلسات القديمة.
+Remove task	احذف المهمة
+Delete session?	تحذف الجلسة؟
+The session will be removed from your history and totals.	الجلسة رح تنشال من السجل والإحصائيات.
+Archive subject?	تأرشف المادة؟
+Its tasks and history will be kept. You can restore it from Subjects.	مهامها وسجلها رح يضلّوا محفوظين. بتقدر ترجعها من صفحة المواد.
+Archive subject	أرشف المادة
+Discard recovered session?	تلغي الجلسة المحفوظة؟
+The saved time from this unfinished session will be discarded.	الوقت المحفوظ من الجلسة رح ينحذف.
+Discard saved time	احذف الوقت المحفوظ
+Restore backup?	ترجّع النسخة الاحتياطية؟
+Replace your current study data and preferences with this backup?	تستبدل بيانات الدراسة والإعدادات الحالية بهاي النسخة؟
+Replace with backup	استبدل بالنسخة الاحتياطية
+Import database?	تستورد قاعدة البيانات؟
+This replaces your current subjects, tasks, study history, study plans, and settings with the contents of the selected database.	المواد والمهام والسجل والخطط والإعدادات الحالية رح تتبدّل بالبيانات اللي اخترتها.
+Import and replace	استورد واستبدل
+Backup restored.	رجعت النسخة الاحتياطية.
+Database imported.	استوردنا قاعدة البيانات.
+Changes saved.	انحفظت التغييرات.
+No task	بدون مهمة
+The end must be after the start.	وقت النهاية لازم يكون بعد البداية.
+A completed session must end in the past.	وقت نهاية الجلسة لازم يكون بالماضي.
+Enter a valid number of active minutes.	اكتب عدد دقايق صحيح.
+Active minutes must be positive and fit within the interval.	دقايق الدراسة لازم تكون أكبر من صفر وضمن فترة الجلسة.
+Manual	يدوي
+Choose dates between 1900 and 9998.	اختار تواريخ بين 1900 و9998.
+Enter a valid time as HH:mm or HH:mm:ss.	اكتب الوقت بصيغة HH:mm أو HH:mm:ss.
+This local time does not exist because the clock changed. Choose another time.	الساعة تغيّرت بهاليوم، اختار وقت ثاني.
+Hide floating timer	خبّي المؤقّت العائم
+Floating timer	المؤقّت العائم
+Show the clock above other apps	خلّي المؤقّت يضلّ فوق التطبيقات
+Study Companion Timer	مؤقّت رفيق الدراسة
+This window manager couldn’t open the floating timer.	ويندوز ما قدر يفتح المؤقّت العائم.
+No timer running	ما في مؤقّت شغّال
+Pause	وقّف مؤقتًا
+Resume	كمّل
+Rest time	وقت الاستراحة
+Session ready to recover	في جلسة بتقدر تكمّلها
+Focus target reached. Open the focus timer to review your session.	وصلت لهدف التركيز. افتح المؤقّت عشان تراجع الجلسة.
+Your break is complete.	استراحتك خلصت.
+Exit focus view	اطلع من وضع التركيز
+Enter focus view	افتح وضع التركيز
+Add a class, project, or topic to start your first session.	ضيف مادة أو مشروع عشان تبدأ أول جلسة.
+Add a subject	ضيف مادة
+View archived subjects	شوف المواد المؤرشفة
+Choose a subject to start	اختار مادة لتبلّش
+Count up	عدّ تصاعدي
+Countdown	عدّ تنازلي
+Time left toward today’s goal	الوقت الباقي لهدف اليوم
+No time left toward today’s goal	كمّلت هدف اليوم
+Start studying	بلّش دراسة
+Study time	وقت الدراسة
+Session details (optional)	تفاصيل الجلسة (اختياري)
+Task	المهمة
+What do you want to work on?	شو بدك تشتغل عليه؟
+Timer	المؤقّت
+Take a moment to recharge	خذلك شوي ترتاح
+Start break	بلّش الاستراحة
+Skip break	تخطّى الاستراحة
+Break length	مدّة الاستراحة
+View study history	شوف سجل الدراسة
+{} studied · Finish or keep studying	درست {} · خلّص أو كمّل
+Time studied	الوقت اللي درسته
+Finish session	خلّص الجلسة
+Keep studying	كمّل دراسة
+This session	هاي الجلسة
+Resume the timer or save the study time already recorded.	كمّل المؤقّت أو احفظ الوقت اللي انحسب.
+Resume session	كمّل الجلسة
+Save recovered time	احفظ الوقت المسجّل
+Recovered	جلسة مسترجعة
+Discard session	الغي الجلسة
+End break	خلّص الاستراحة
+Back to study	ارجع للدراسة
+Time’s up · Paused	خلص الوقت · المؤقّت واقف
+Time’s up	خلص الوقت
+Today’s goal	هدف اليوم
+Time remaining	الوقت الباقي
+Low	قليلة
+Normal	عادية
+High	عالية
+To do	بدها شغل
+In progress	قيد الشغل
+Completed	خلصت
+Count down	عدّ تنازلي
+System	حسب الجهاز
+Light	فاتح
+Dark	غامق
+Forest	أخضر
+Ocean	أزرق
+Plum	بنفسجي
+Rose	زهري
+Amber	كهرماني
+Slate	رمادي
+Comfortable	مريحة
+Compact	مدمجة
+24-hour	24 ساعة
+12-hour	12 ساعة
+Pulse alarm	منبّه متقطّع
+Soft chime	نغمة هادية
+Double bell	جرس مزدوج
+Show finish and keep studying	اعرض خيار الإنهاء وخلّي المؤقّت شغّال
+Pause and show choices	وقّف المؤقّت واعرض الخيارات
+Keep studying and count up	كمّل دراسة بعدّ تصاعدي
+Tasks	المهام
+Unknown subject	مادة غير معروفة
+Monday	الاثنين
+Tuesday	الثلاثا
+Wednesday	الأربعا
+Thursday	الخميس
+Friday	الجمعة
+Saturday	السبت
+Sunday	الأحد
+Customize how you study and manage your data.	ظبّط طريقة الدراسة وتصرّف ببياناتك.
+Appearance	المظهر
+Focus & alerts	التركيز والتنبيهات
+Study targets	أهداف الدراسة
+Backup & export	النسخ الاحتياطي والتصدير
+Save settings	احفظ الإعدادات
+Settings saved.	انحفظت الإعدادات.
+Revert unsaved changes	الغي التعديلات
+Language / اللغة	لغة التطبيق
+Color theme	ألوان الواجهة
+Display mode	وضع العرض
+Layout spacing	المسافة بين العناصر
+Interface size	حجم الواجهة
+Accent color	اللون المميّز
+Reset to theme accent	رجّع لون الواجهة
+Navigation & time	التنقّل والوقت
+Startup page	صفحة البداية
+Time display	طريقة عرض الوقت
+Keyboard shortcuts · Ctrl+1–5 opens a sidebar page. Ctrl+F opens Focus.	اختصارات الكيبورد · Ctrl+1–5 بيفتح صفحات التطبيق وCtrl+F بيفتح التركيز.
+Icon credits	مصدر الأيقونات
+Lucide icon library	مكتبة أيقونات Lucide
+Timer defaults	إعدادات المؤقّت
+Default timer mode	وضع المؤقّت الأساسي
+Default countdown	وقت العدّ التنازلي الأساسي
+Default break	مدّة الاستراحة الأساسية
+Offer a break after each saved session	اقترح استراحة بعد كل جلسة بحفظها
+Quick countdown presets	مدد تركيز جاهزة
+Preset {}	الخيار {}
+Alerts & recovery	التنبيهات واسترجاع الجلسات
+Play an alert when focus or break reaches zero	شغّل تنبيه بس تخلص الجلسة أو الاستراحة
+Timer sound	صوت المؤقّت
+Preview sound	جرّب الصوت
+Couldn’t play the preview. Check your audio output and try again.	ما اشتغل صوت المعاينة. تأكّد من الصوت وجرّب مرّة ثانية.
+At the end of a focus countdown	بس يخلص العدّ التنازلي
+Recovery checkpoint interval	وقت الحفظ التلقائي
+Start the week on	أول يوم بالأسبوع
+Weekly study target	هدف الدراسة الأسبوعي
+Distribute evenly	وزّع بالتساوي
+Changing the weekly target divides the time across all seven days. Adjust each day before saving.	إذا غيّرت هدف الأسبوع، الوقت بتوزّع عالسبعة أيام. بتقدر تعدّل أي يوم قبل ما تحفظ.
+DAILY TARGETS	الأهداف اليومية
+Daily targets add up to {}. Weekly target is {}.	مجموع الأهداف اليومية {}. هدف الأسبوع {}.
+A database export includes subjects, tasks, study history, breaks, study plans, preferences, and any focus checkpoint. Linked files stay in their original folders.	تصدير قاعدة البيانات بيشمل المواد والمهام والسجل والاستراحات والخطط والإعدادات ووقت المؤقّت المحفوظ. الملفات المربوطة بتضلّ بمجلّداتها.
+Export database	صدّر قاعدة البيانات
+Import database	استورد قاعدة بيانات
+JSON backups and CSV history	نسخ احتياطية JSON وسجل CSV
+Create full backup	اعمل نسخة احتياطية كاملة
+Restore backup	رجّع نسخة احتياطية
+Export history CSV	صدّر السجل بصيغة CSV
+{} studied · No target	درست {} · بدون هدف
+{} / {} · Met	{} / {} · حقّقت الهدف
+Overdue since {}	متأخّرة من {}
+Due today	تسليم اليوم
+Due {}	التسليم {}
+No due date	بدون موعد تسليم
+Active	الحالية
+No completed tasks.	ما في مهام مخلّصة.
+No open tasks.	ما في مهام مفتوحة.
+Task completed.	خلصت المهمة.
+Task reopened.	رجعت المهمة للقائمة.
+Organize your classes, projects, and topics.	رتّب موادك ومشاريعك والمواضيع اللي بتدرسها.
+Active subjects	المواد الحالية
+Archived subjects	المواد المؤرشفة
+No archived subjects	ما في مواد مؤرشفة
+Your subjects start here	هون بتضيف موادك
+Add a subject to organize study time by subject.	ضيف مادة عشان ترتّب وقت الدراسة إلها.
+Find a subject	دوّر عمادة
+No subjects match your search.	ما في مواد بتطابق بحثك.
+Restore subject	رجّع المادة
+Subject restored.	رجعت المادة.
+Study this subject	ادرس هالمادة
+Finish or discard this subject’s focus session before archiving.	خلّص جلسة هالمادة أو الغيها قبل الأرشفة.
+ · Folder linked	 · المجلّد مربوط
+Notes · {}	ملاحظات · {}
+Reopen	افتح من جديد
+Study this task	ادرس هالمهمة
+Mark done	علّمها كمخلّصة
+Linked folder	المجلّد المربوط
+Folder available	المجلّد موجود
+Folder unavailable · Relink to continue	المجلّد مش موجود · اربطه مرّة ثانية
+Link the folder where you keep this subject’s files.	اربط المجلّد اللي فيه ملفات هالمادة.
+Relink folder	اربط المجلّد مرّة ثانية
+Link folder	اربط مجلّد
+Open folder	افتح المجلّد
+Open a file	افتح ملف
+ sec	 ث
+ min	 د
+ hours	 ساعات
+{} color theme selected	اللون المختار {}
+{} color theme	لون الواجهة {}
+ (archived)	 (مؤرشفة)
+Study plan presets	المدد الجاهزة لخطة الدراسة
+These times are shown when you set a duration for a subject in your study plan.	هاي المدد بتبين لما تحدّد وقت لمادة بخطة الدراسة.
+Quick picks	مدد جاهزة
+Custom time	مدة من اختيارك
+Set time	حدّد وقت
+{} · {} studied	{} · درست {}
+{} remaining	الباقي {}
+{} of {} finished · {} planned	خلّصت {} من {} · الوقت المخطّط {}
+{} of {} finished	خلّصت {} من {}
+{} studied	درست {}
+{} target	الهدف {}
+{} · {} saved	{} · انحفظ {}
+{} · {} active	{} · {} دراسة
+{} selected	المختار {}
+{} break	استراحة مدّتها {}
+{} subjects · {} tasks · {} study sessions	المواد {} · المهام {} · جلسات الدراسة {}
+{} (archived)	{} (مؤرشفة)
+{} priority	الأولوية {}
+{} sessions shown	الجلسات المعروضة {}
+Arabic text preview	معاينة النص العربي
+Next month	الشهر الجاي
+Previous month	الشهر اللي قبل
+Study Companion	رفيق الدراسة
+{} logged for {}	تسجّل {} لمادة {}

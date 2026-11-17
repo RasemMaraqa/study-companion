@@ -220,6 +220,7 @@ fn validate(data: &Data) -> Result<()> {
         || !(80..=150).contains(&prefs.scale_percent)
         || prefs.week_start > 6
         || prefs.presets.iter().any(|&m| !(1..=1440).contains(&m))
+        || prefs.plan_presets.iter().any(|&m| !(1..=1440).contains(&m))
         || !(2..=30).contains(&prefs.checkpoint_seconds)
     {
         return Err("This file has an unsupported version or invalid settings.".into());
@@ -326,6 +327,7 @@ mod tests {
         data.preferences.palette = Palette::Ocean;
         data.preferences.density = Density::Compact;
         data.preferences.presets = [5, 15, 40];
+        data.preferences.plan_presets = [20, 40, 80];
         let backup = profile.path().join("backup.json");
         store.backup(&data, &backup).unwrap();
         assert!(store.backup(&data, &legacy).is_err());

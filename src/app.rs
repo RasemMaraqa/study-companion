@@ -1,3 +1,5 @@
+use crate::locale;
+
 use std::{
     collections::HashSet,
     path::PathBuf,
@@ -6,7 +8,7 @@ use std::{
 };
 
 use chrono::NaiveDate;
-use eframe::egui::{self, Button, Frame, Key, Margin, Modifiers, RichText, Stroke, Ui, Vec2};
+use eframe::egui::{self, Button, Frame, Key, Margin, Modifiers, Stroke, Ui, Vec2};
 
 use crate::{
     editors::{Confirmation, Dialog},
@@ -184,7 +186,10 @@ impl StudyApp {
                 true
             }
             Err(error) => {
-                self.error(format!("Could not save your changes. {error}"));
+                self.error(locale::message(
+                    "Could not save your changes. {}",
+                    &[&(error)],
+                ));
                 false
             }
         }
@@ -204,7 +209,10 @@ impl StudyApp {
             }
             Err(error) => {
                 if !self.checkpoint_failed {
-                    self.error(format!("The timer could not save a checkpoint. {error}"));
+                    self.error(locale::message(
+                        "The timer could not save a checkpoint. {}",
+                        &[&(error)],
+                    ));
                 }
                 self.checkpoint_failed = true;
                 false
@@ -216,7 +224,10 @@ impl StudyApp {
         let interest = (interest.selected || interest.done || interest.planned_minutes > 0)
             .then_some(interest);
         if let Err(error) = self.store.set_interest(day, pillar, interest) {
-            self.error(format!("Could not save today’s study plan. {error}"));
+            self.error(locale::message(
+                "Could not save today’s study plan. {}",
+                &[&(error)],
+            ));
             return false;
         }
         if let Some(interest) = interest {
@@ -239,10 +250,12 @@ impl StudyApp {
             self.error("Study for a moment before saving the session.");
             return;
         }
-        let result = format!(
+        let result = locale::message(
             "{} logged for {}",
-            model::duration(session.seconds()),
-            self.data.pillar_name(session.pillar_id)
+            &[
+                &(model::duration(session.seconds())),
+                &(self.data.pillar_name(session.pillar_id)),
+            ],
         );
         if self.commit(|data| {
             data.sessions.push(session);
@@ -279,29 +292,32 @@ impl StudyApp {
         match action {
             FileAction::Backup => {
                 picker = picker
-                    .set_title("Create Study Companion backup")
-                    .add_filter("Study Companion backup", &["json"])
+                    .set_title(locale::translate("Create Study Companion backup"))
+                    .add_filter(locale::translate("Study Companion backup"), &["json"])
                     .set_file_name(format!("Study Companion backup {}.json", model::today()));
             }
             FileAction::Restore => {
                 picker = picker
-                    .set_title("Restore Study Companion backup")
-                    .add_filter("Study Companion backup", &["json"]);
+                    .set_title(locale::translate("Restore Study Companion backup"))
+                    .add_filter(locale::translate("Study Companion backup"), &["json"]);
             }
             FileAction::ExportDatabase => {
                 picker = picker
-                    .set_title("Export Study Companion database")
-                    .add_filter("Study Companion database", &["db"])
+                    .set_title(locale::translate("Export Study Companion database"))
+                    .add_filter(locale::translate("Study Companion database"), &["db"])
                     .set_file_name(format!("Study Companion {}.db", model::today()));
             }
             FileAction::ImportDatabase => {
                 picker = picker
-                    .set_title("Import Study Companion database")
-                    .add_filter("SQLite databases", &["db", "sqlite", "sqlite3"]);
+                    .set_title(locale::translate("Import Study Companion database"))
+                    .add_filter(
+                        locale::translate("SQLite databases"),
+                        &["db", "sqlite", "sqlite3"],
+                    );
             }
             FileAction::Export => {
                 picker = picker
-                    .set_title("Export study history")
+                    .set_title(locale::translate("Export study history"))
                     .add_filter("CSV", &["csv"])
                     .set_file_name(format!("Study history {}.csv", model::today()));
             }
@@ -313,11 +329,13 @@ impl StudyApp {
                 if path.is_dir() {
                     picker = picker.set_directory(path);
                 }
-                picker = picker.set_title(if matches!(action, FileAction::Folder(_)) {
-                    "Link a study folder"
-                } else {
-                    "Open a study file"
-                });
+                picker = picker.set_title(locale::translate(
+                    if matches!(action, FileAction::Folder(_)) {
+                        "Link a study folder"
+                    } else {
+                        "Open a study file"
+                    },
+                ));
             }
         }
         let (sender, result) = mpsc::channel();
@@ -405,15 +423,19 @@ impl StudyApp {
         };
         match outcome {
             Ok(message) => self.notice(message),
-            Err(error) => self.error(format!(
-                "The file operation could not be completed. {error}"
+            Err(error) => self.error(locale::message(
+                "The file operation could not be completed. {}",
+                &[&(error)],
             )),
         }
     }
 
     pub fn open_path(&mut self, path: impl AsRef<std::ffi::OsStr>) {
         if let Err(error) = open::that_detached(path) {
-            self.error(format!("Windows could not open this item. {error}"));
+            self.error(locale::message(
+                "Windows could not open this item. {}",
+                &[&(error)],
+            ));
         }
     }
 
@@ -463,13 +485,14 @@ impl StudyApp {
         } else {
             ui.visuals().weak_text_color()
         };
-        ui.horizontal(|ui| {
+        locale::row(ui, false, |ui| {
             let (mark, _) = ui.allocate_exact_size(Vec2::splat(38.0), egui::Sense::hover());
             ui.painter().rect_filled(mark, 13_u8, fill);
             Icon::Book.paint(ui, mark.center(), 23.0, widgets::contrast(fill));
-            ui.vertical(|ui| {
-                ui.label(RichText::new("Study").heading().size(20.0).color(ink));
-                ui.label(RichText::new("Companion").color(muted).small());
+            ui.with_layout(egui::Layout::top_down(locale::align()), |ui| {
+                let brand = if locale::rtl() { "رفيق" } else { "Study" };
+                ui.label(locale::rich(brand).heading().size(20.0).color(ink));
+                ui.label(locale::rich("Companion").color(muted).small());
             });
         });
         ui.add_space(26.0);
@@ -478,7 +501,7 @@ impl StudyApp {
                 ui.add_space(14.0);
             }
             let active = self.screen == screen;
-            let mut label = RichText::new(screen.label()).color(ink);
+            let mut label = locale::rich(screen.label()).color(ink);
             if active {
                 label = label.strong();
             }
@@ -492,12 +515,16 @@ impl StudyApp {
                     visuals.hovered.bg_stroke = Stroke::NONE;
                     visuals.active.weak_bg_fill = selected;
                     visuals.active.bg_stroke = Stroke::new(2.0_f32, ink);
-                    let button =
-                        Button::new((egui::Atom::custom(icon_id, Vec2::splat(17.0)), label))
-                            .right_text("")
-                            .corner_radius(CONTROL_RADIUS)
-                            .min_size(Vec2::new(width, 42.0))
-                            .atom_ui(ui);
+                    let icon = egui::Atom::custom(icon_id, Vec2::splat(17.0));
+                    let content = if locale::rtl() {
+                        Button::new((egui::Atom::grow(), label, icon))
+                    } else {
+                        Button::new((icon, label)).right_text("")
+                    };
+                    let button = content
+                        .corner_radius(CONTROL_RADIUS)
+                        .min_size(Vec2::new(width, 42.0))
+                        .atom_ui(ui);
                     if let Some(rect) = button.rect(icon_id) {
                         screen
                             .icon()
@@ -509,10 +536,12 @@ impl StudyApp {
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .on_hover_text(shortcut);
             if active {
-                let marker = egui::Rect::from_center_size(
-                    response.rect.left_center() + Vec2::new(3.0, 0.0),
-                    Vec2::new(3.0, 19.0),
-                );
+                let edge = if locale::rtl() {
+                    response.rect.right_center() - Vec2::new(3.0, 0.0)
+                } else {
+                    response.rect.left_center() + Vec2::new(3.0, 0.0)
+                };
+                let marker = egui::Rect::from_center_size(edge, Vec2::new(3.0, 19.0));
                 ui.painter().rect_filled(marker, 2, ink);
             }
             if response.clicked() {
@@ -523,15 +552,15 @@ impl StudyApp {
             Some(format!(
                 "{} · {}",
                 if clock.running() {
-                    "Studying"
+                    locale::translate("Studying")
                 } else {
-                    "Paused"
+                    locale::translate("Paused")
                 },
                 model::clock(clock.seconds())
             ))
         } else if let Some(rest) = &self.rest {
             Some(if rest.remaining() > 0.0 {
-                format!("Break · {}", model::clock(rest.remaining().ceil()))
+                locale::message("Break · {}", &[&(model::clock(rest.remaining().ceil()))])
             } else {
                 "Break complete".into()
             })
@@ -544,7 +573,7 @@ impl StudyApp {
             ui.add_space(16.0);
             ui.horizontal(|ui| {
                 ui.add_space(12.0);
-                ui.label(RichText::new(status).color(muted).small());
+                ui.label(locale::rich(status).color(muted).small());
             });
             if self.screen != Screen::Focus {
                 self.floating_timer_button(ui);
@@ -583,6 +612,18 @@ impl StudyApp {
 
 impl eframe::App for StudyApp {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        let was_rtl = locale::rtl();
+        locale::set(self.data.preferences.language);
+        if was_rtl != locale::rtl() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(
+                locale::translate("Study Companion").to_owned(),
+            ));
+        }
+        let navigation = if locale::rtl() {
+            egui::SidePanel::right("navigation")
+        } else {
+            egui::SidePanel::left("navigation")
+        };
         self.file_picker = rfd::FileDialog::new().set_parent(frame);
         self.poll_file();
         self.tick_timers(ctx);
@@ -595,7 +636,7 @@ impl eframe::App for StudyApp {
         let navigation_width = (window_width * 0.164).clamp(166.0, 226.0);
         let gutter = (window_width * 0.024).clamp(16.0, 42.0) as i8;
         if !self.focus_only {
-            egui::SidePanel::left("navigation")
+            navigation
                 .resizable(false)
                 .exact_width(navigation_width)
                 .frame(
@@ -625,7 +666,7 @@ impl eframe::App for StudyApp {
             )
             .show(ctx, |ui| {
                 if self.file_job.is_some() {
-                    ui.label("Waiting for the Windows file picker…");
+                    ui.label(locale::text("Waiting for the Windows file picker…"));
                 }
                 let enabled = self.file_job.is_none() && self.dialog.is_none();
                 egui::ScrollArea::vertical()
@@ -649,7 +690,12 @@ impl eframe::App for StudyApp {
                         let width = available.min(max_width);
                         let page = |ui: &mut Ui| {
                             ui.set_width(width);
-                            ui.add_enabled_ui(enabled, |ui| self.page(ui));
+                            ui.add_enabled_ui(enabled, |ui| {
+                                ui.with_layout(egui::Layout::top_down(locale::align()), |ui| {
+                                    ui.set_width(width);
+                                    self.page(ui);
+                                });
+                            });
                         };
                         let inset =
                             ((available - width) / 2.0 - ui.spacing().item_spacing.x).max(0.0);
@@ -683,7 +729,7 @@ impl eframe::App for StudyApp {
                                 } else {
                                     ui.visuals().text_color()
                                 };
-                                ui.label(RichText::new(message).color(color).strong());
+                                ui.label(locale::rich(message).color(color).strong());
                             });
                     });
             }

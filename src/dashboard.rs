@@ -1,5 +1,7 @@
+use crate::locale;
+
 use chrono::NaiveDate;
-use eframe::egui::{Color32, Frame, Margin, RichText, Stroke, Ui, Vec2};
+use eframe::egui::{Color32, Frame, Margin, Stroke, Ui, Vec2};
 
 use crate::{
     app::{Screen, StudyApp},
@@ -12,15 +14,16 @@ use crate::{
 impl StudyApp {
     pub fn dashboard_ui(&mut self, ui: &mut Ui) {
         let today = model::today();
-        widgets::heading(ui, "Today", &today.format("%A, %B %-d").to_string());
+        widgets::heading(ui, "Today", &locale::date(today, "%A, %B %-d"));
         let has_subjects = self.data.pillars.iter().any(|p| !p.archived);
         self.focus_card(ui, today, has_subjects);
         ui.add_space(10.0);
 
         if has_subjects && ui.available_width() >= 640.0 {
             ui.columns(2, |cols| {
-                self.plan_ui(&mut cols[0], today);
-                self.progress_ui(&mut cols[1], today);
+                let plan_column = usize::from(locale::rtl());
+                self.plan_ui(&mut cols[plan_column], today);
+                self.progress_ui(&mut cols[1 - plan_column], today);
             });
         } else {
             if has_subjects {
@@ -61,10 +64,12 @@ impl StudyApp {
                 } else {
                     "Session paused"
                 },
-                format!(
+                locale::message(
                     "{} · {} studied",
-                    self.data.pillar_name(clock.pending.session.pillar_id),
-                    model::clock(clock.seconds())
+                    &[
+                        &(self.data.pillar_name(clock.pending.session.pillar_id)),
+                        &(model::clock(clock.seconds())),
+                    ],
                 ),
                 "Return to timer",
             )
@@ -82,7 +87,7 @@ impl StudyApp {
                     "Break complete"
                 },
                 if rest.remaining() > 0.0 {
-                    format!("{} remaining", model::clock(rest.remaining().ceil()))
+                    locale::message("{} remaining", &[&(model::clock(rest.remaining().ceil()))])
                 } else {
                     "Return when you’re ready to study again.".into()
                 },
@@ -96,9 +101,9 @@ impl StudyApp {
             (
                 subject.as_str(),
                 if *minutes > 0 {
-                    format!(
+                    locale::message(
                         "Up next in your study plan · {} planned",
-                        model::duration(f64::from(*minutes) * 60.0)
+                        &[&(model::duration(f64::from(*minutes) * 60.0))],
                     )
                 } else {
                     "Up next in your study plan".into()
@@ -127,45 +132,55 @@ impl StudyApp {
                 let width = (width - 48.0).max(0.0);
                 ui.set_min_width(width);
                 ui.set_min_height(126.0);
-                ui.vertical(|ui| {
-                    ui.set_max_width(if show_art { width - 154.0 } else { width });
-                    ui.label(
-                        RichText::new(title)
-                            .size(27.0)
-                            .color(Color32::WHITE)
-                            .strong(),
-                    );
-                    ui.label(RichText::new(detail).color(colors.on_dark));
-                    ui.add_space(6.0);
-                    let icon = if has_subjects
-                        || self.clock.is_some()
-                        || self.rest.is_some()
-                        || self.data.pending.is_some()
-                    {
-                        Icon::Play
-                    } else {
-                        Icon::Add
-                    };
-                    if widgets::primary_icon(ui, icon, action).clicked() {
-                        if !has_subjects
-                            && self.data.pending.is_none()
-                            && self.clock.is_none()
-                            && self.rest.is_none()
+                let text_width = if show_art { width - 154.0 } else { width };
+                ui.allocate_ui_with_layout(
+                    eframe::egui::vec2(text_width, 0.0),
+                    eframe::egui::Layout::top_down(locale::align()),
+                    |ui| {
+                        ui.set_max_width(text_width);
+                        ui.label(
+                            locale::rich(title)
+                                .size(27.0)
+                                .color(Color32::WHITE)
+                                .strong(),
+                        );
+                        ui.label(locale::rich(detail).color(colors.on_dark));
+                        ui.add_space(6.0);
+                        let icon = if has_subjects
+                            || self.clock.is_some()
+                            || self.rest.is_some()
+                            || self.data.pending.is_some()
                         {
-                            self.dialog = Some(Dialog::pillar(
-                                None,
-                                Screen::Dashboard,
-                                self.data.pillars.len(),
-                            ));
-                        } else if let Some((id, _, minutes)) = &next {
-                            self.focus_plan(*id, *minutes);
+                            Icon::Play
                         } else {
-                            self.go(Screen::Focus);
+                            Icon::Add
+                        };
+                        if widgets::primary_icon(ui, icon, action).clicked() {
+                            if !has_subjects
+                                && self.data.pending.is_none()
+                                && self.clock.is_none()
+                                && self.rest.is_none()
+                            {
+                                self.dialog = Some(Dialog::pillar(
+                                    None,
+                                    Screen::Dashboard,
+                                    self.data.pillars.len(),
+                                ));
+                            } else if let Some((id, _, minutes)) = &next {
+                                self.focus_plan(*id, *minutes);
+                            } else {
+                                self.go(Screen::Focus);
+                            }
                         }
-                    }
-                });
+                    },
+                );
                 if show_art {
-                    let center = ui.min_rect().right_center() - Vec2::new(68.0, 0.0);
+                    let rect = ui.min_rect();
+                    let center = if locale::rtl() {
+                        rect.left_center() + Vec2::new(68.0, 0.0)
+                    } else {
+                        rect.right_center() - Vec2::new(68.0, 0.0)
+                    };
                     draw_open_book(ui, center, colors.on_dark, widgets::accent(ui));
                 }
             });
@@ -193,7 +208,7 @@ impl StudyApp {
         widgets::card(ui, |ui| {
             widgets::title(ui, "Study plan");
             if selected.is_empty() {
-                ui.label(RichText::new("What would you like to study today?").weak());
+                ui.label(locale::rich("What would you like to study today?").weak());
             } else {
                 let done = selected.iter().filter(|(_, entry)| entry.done).count();
                 let planned: f64 = selected
@@ -201,44 +216,53 @@ impl StudyApp {
                     .map(|(_, entry)| f64::from(entry.planned_minutes) * 60.0)
                     .sum();
                 let status = if planned > 0.0 {
-                    format!(
-                        "{done} of {} finished · {} planned",
-                        selected.len(),
-                        model::duration(planned)
+                    locale::message(
+                        "{} of {} finished · {} planned",
+                        &[&(done), &(selected.len()), &(model::duration(planned))],
                     )
                 } else {
-                    format!("{done} of {} finished", selected.len())
+                    locale::message("{} of {} finished", &[&(done), &(selected.len())])
                 };
-                ui.label(RichText::new(status).weak());
+                ui.label(locale::rich(status).weak());
             }
             for (pillar, entry) in &selected {
                 ui.push_id(pillar.id, |ui| {
                     ui.separator();
-                    ui.horizontal_wrapped(|ui| {
+                    locale::row(ui, true, |ui| {
                         widgets::subject_dot(ui, pillar);
                         if icons::action(ui, Icon::Play, &pillar.name)
-                            .on_hover_text("Open this subject in Focus")
+                            .on_hover_text(locale::text("Open this subject in Focus"))
                             .clicked()
                         {
                             focus = Some((pillar.id, entry.planned_minutes));
                         }
                         let change_time = if entry.planned_minutes == 0 {
-                            icons::only(ui, Icon::Timer, &format!("Set time for {}", pillar.name))
+                            icons::action(ui, Icon::Timer, "Set time").on_hover_text(locale::text(
+                                locale::message("Set time for {}", &[&pillar.name]),
+                            ))
                         } else {
                             icons::action(
                                 ui,
                                 Icon::Timer,
                                 model::duration(f64::from(entry.planned_minutes) * 60.0),
                             )
-                            .on_hover_text(format!("Edit planned time for {}", pillar.name))
+                            .on_hover_text(locale::text(
+                                locale::message("Edit planned time for {}", &[&(pillar.name)]),
+                            ))
                         };
                         if change_time.clicked() {
                             plan_time = Some((pillar.id, entry.planned_minutes));
                         }
                         let (icon, label) = if entry.done {
-                            (Icon::Undo, format!("Undo completion for {}", pillar.name))
+                            (
+                                Icon::Undo,
+                                locale::message("Undo completion for {}", &[&(pillar.name)]),
+                            )
                         } else {
-                            (Icon::Done, format!("Mark {} done", pillar.name))
+                            (
+                                Icon::Done,
+                                locale::message("Mark {} done", &[&(pillar.name)]),
+                            )
                         };
                         if icons::only(ui, icon, &label).clicked() {
                             update = Some((
@@ -250,7 +274,7 @@ impl StudyApp {
                             ));
                         }
                         if entry.done {
-                            ui.label(RichText::new("Done").small().weak());
+                            ui.label(locale::rich("Done").small().weak());
                         }
                     });
                 });

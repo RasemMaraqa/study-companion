@@ -24,7 +24,8 @@ Study Companion runs as a native Windows desktop application. A single applicati
 | `src/dashboard.rs` and `src/activity.rs` | Show the daily plan, study totals by subject, and the interactive calendar for study sessions and breaks |
 | `src/workspace.rs` and `src/editors.rs` | Manage pillars, tasks, and linked folders, and edit saved sessions |
 | `src/focus.rs` and `src/timer.rs` | Run stopwatch, countdown, and break timers, handle pause and resume, and recover checkpoints |
-| `src/settings.rs` and `src/widgets.rs` | Manage preferences and reusable controls, including the six color palettes |
+| `src/settings.rs` and `src/widgets.rs` | Manage preferences and apply resolved colors to the shared widgets |
+| `src/theme.rs` and `src/theme_settings.rs` | Validate theme definitions, generate color tokens, and edit and preview custom themes |
 | `src/model.rs` | Define records and calculate totals across local dates and weeks |
 | `src/storage.rs` and `src/database.rs` | Lock the profile, validate data, persist records, and handle migrations, backups, and exports |
 | `assets/`, `build.rs`, and `installer/` | Supply icons, embed Windows metadata, and package the portable executable |
@@ -50,6 +51,23 @@ The database has tables for the profile, pillars, tasks, sessions, breaks, daily
 The focus clock measures elapsed time with Rust’s monotonic `Instant`. Saved active intervals also include wall-clock timestamps so Activity can place them on a timeline and calculate totals across midnight. Pausing closes an active interval. Resuming starts a new one. Recovery uses the last checkpoint, so time between an interruption and reopening is excluded from study time.
 
 Database imports open the source file read-only, validate the records, and require confirmation before replacing the active profile. The storage layer recognizes the current database format and the earlier SQLite schema. On first launch, it also checks for the previous JSON profile when there is no active SQLite database.
+
+## Theme definitions
+
+Appearance preferences store the selected theme ID in the existing `palette` key, the accent override in `accent`, and user definitions in `customThemes`. Built-in definitions come from [the bundled presets](../assets/themes/presets.json). The app resolves both display modes from the selected definition, then supplies semantic colors to the sidebar, dashboard, timer, and shared controls. Theme names and IDs stay in the registry and settings. Profiles with a custom theme selected require the refactored app.
+
+To add a theme without building the app, save a definition like this as JSON and choose **Import theme** in Appearance.
+
+```json
+{
+  "version": 1,
+  "id": "library-violet",
+  "name": "Library Violet",
+  "seed": [124, 86, 192]
+}
+```
+
+Colors are sRGB triplets of integers from 0 to 255. The optional `tint` and `anchor` colors influence the generated neutral surfaces and feature panels. Optional `light` and `dark` sections each accept a complete set of explicit tokens defined by `ModeColors` in [theme.rs](../src/theme.rs). Import checks the version, ID, name, and contrast in both modes. If the ID already exists, the import gets a new ID. Changing a custom theme's seed regenerates its colors in both modes. A separate accent override changes the primary actions and highlights without regenerating backgrounds.
 
 ## How the app was built
 

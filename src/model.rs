@@ -24,7 +24,6 @@ choices!(Priority, Normal; Low => "Low", Normal => "Normal", High => "High");
 choices!(TaskStatus, ToDo; ToDo => "To do", InProgress => "In progress", Completed => "Completed");
 choices!(FocusMode, Stopwatch; Stopwatch => "Count up", Countdown => "Count down", DailyTarget => "Today’s goal");
 choices!(Theme, System; System => "System", Light => "Light", Dark => "Dark");
-choices!(Palette, Forest; Forest => "Forest", Ocean => "Ocean", Plum => "Plum", Rose => "Rose", Amber => "Amber", Slate => "Slate");
 choices!(Density, Comfortable; Comfortable => "Comfortable", Compact => "Compact");
 choices!(Language, English; English => "English", Arabic => "العربية");
 choices!(TimeFormat, Hours24; Hours24 => "24-hour", Hours12 => "12-hour");
@@ -85,8 +84,10 @@ pub struct Preferences {
     #[serde(default)]
     pub welcome_tour_pending: bool,
     pub theme: Theme,
-    #[serde(default)]
-    pub palette: Palette,
+    #[serde(rename = "palette", default = "default_theme_id")]
+    pub theme_id: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub custom_themes: Vec<crate::theme::Definition>,
     pub accent: [u8; 3],
     pub scale_percent: u16,
     pub density: Density,
@@ -109,8 +110,9 @@ impl Default for Preferences {
             language: Language::English,
             welcome_tour_pending: false,
             theme: Theme::System,
-            palette: Palette::Forest,
-            accent: [224, 158, 111],
+            theme_id: default_theme_id(),
+            custom_themes: Vec::new(),
+            accent: crate::theme::Registry::default_theme().seed,
             scale_percent: 100,
             density: Density::Comfortable,
             time_format: TimeFormat::Hours24,
@@ -129,6 +131,10 @@ impl Default for Preferences {
 
 fn default_plan_presets() -> [u16; 3] {
     [25, 50, 60]
+}
+
+fn default_theme_id() -> String {
+    crate::theme::DEFAULT_ID.to_owned()
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

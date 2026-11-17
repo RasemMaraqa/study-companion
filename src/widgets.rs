@@ -7,66 +7,14 @@ use eframe::egui::{
 
 use crate::{
     icons::{self, Icon},
-    model::{Density, Palette, Pillar, Preferences, Theme, duration},
+    model::{Density, Pillar, Preferences, Theme, duration},
+    theme::{self, ModeColors, Registry, States},
 };
 
-pub const NAV_TEXT: Color32 = Color32::from_rgb(238, 244, 248);
 pub const CARD_RADIUS: u8 = 18;
 pub const FEATURE_RADIUS: u8 = 24;
 pub const DIALOG_RADIUS: u8 = 18;
 pub const CONTROL_RADIUS: u8 = 9;
-
-pub struct ThemeColors {
-    pub rail: Color32,
-    pub hero: Color32,
-    pub rest: Color32,
-    pub active: Color32,
-    pub on_dark: Color32,
-    pub accent: [u8; 3],
-    tint: Color32,
-}
-
-impl Palette {
-    pub fn colors(self) -> ThemeColors {
-        let (rail, tint, accent) = match self {
-            Self::Forest => ([27, 47, 39], [69, 146, 106], [224, 158, 111]),
-            Self::Ocean => ([19, 36, 61], [61, 139, 211], [123, 189, 241]),
-            Self::Plum => ([42, 29, 63], [147, 94, 192], [199, 160, 244]),
-            Self::Rose => ([54, 24, 39], [200, 80, 126], [245, 157, 187]),
-            Self::Amber => ([52, 35, 22], [197, 133, 54], [244, 190, 102]),
-            Self::Slate => ([31, 37, 47], [118, 132, 158], [169, 192, 225]),
-        };
-        let rail = rgb(rail);
-        let tint = rgb(tint);
-        ThemeColors {
-            rail,
-            hero: mix(rail, tint, 24),
-            rest: mix(rail, rgb([60, 118, 150]), 33),
-            active: mix(rail, tint, 32),
-            on_dark: mix(NAV_TEXT, tint, 19),
-            accent,
-            tint,
-        }
-    }
-}
-
-impl ThemeColors {
-    pub fn navigation_surface(&self, dark: bool) -> Color32 {
-        if dark {
-            self.rail
-        } else {
-            mix(Color32::WHITE, self.tint, 3)
-        }
-    }
-
-    pub fn navigation_active(&self, dark: bool) -> Color32 {
-        if dark {
-            self.active
-        } else {
-            mix(Color32::WHITE, self.tint, 18)
-        }
-    }
-}
 
 fn heading_family() -> FontFamily {
     FontFamily::Name("Study headings".into())
@@ -111,16 +59,6 @@ pub fn set_typefaces(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
 }
 
-fn mix(base: Color32, tint: Color32, percent: u16) -> Color32 {
-    let blend =
-        |a: u8, b: u8| ((u16::from(a) * (100 - percent) + u16::from(b) * percent + 50) / 100) as u8;
-    Color32::from_rgb(
-        blend(base.r(), tint.r()),
-        blend(base.g(), tint.g()),
-        blend(base.b(), tint.b()),
-    )
-}
-
 pub const PILLAR_COLORS: [[u8; 3]; 8] = [
     [66, 130, 102],
     [183, 89, 64],
@@ -143,99 +81,102 @@ pub fn pillar_color(pillar: &Pillar) -> Color32 {
 }
 
 pub fn contrast(color: Color32) -> Color32 {
-    let linear = |channel: u8| {
-        let value = f32::from(channel) / 255.0;
-        if value <= 0.04045 {
-            value / 12.92
-        } else {
-            ((value + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    let luminance =
-        0.2126 * linear(color.r()) + 0.7152 * linear(color.g()) + 0.0722 * linear(color.b());
-    if luminance > 0.179 {
-        Color32::BLACK
+    rgb(theme::contrast_ink([color.r(), color.g(), color.b()]))
+}
+
+pub fn theme_visuals(colors: ModeColors, dark: bool) -> Visuals {
+    let mut visuals = if dark {
+        Visuals::dark()
     } else {
-        Color32::WHITE
+        Visuals::light()
+    };
+    visuals.override_text_color = None;
+    visuals.error_fg_color = rgb(colors.error);
+    visuals.warn_fg_color = rgb(colors.error);
+    visuals.panel_fill = rgb(colors.background);
+    visuals.window_fill = rgb(colors.surface);
+    visuals.extreme_bg_color = rgb(colors.field);
+    visuals.faint_bg_color = rgb(colors.control.disabled);
+    visuals.code_bg_color = rgb(colors.field);
+    visuals.widgets.noninteractive.fg_stroke.color = rgb(colors.text);
+    visuals.weak_text_color = Some(rgb(colors.muted));
+    visuals.hyperlink_color = rgb(colors.link);
+    visuals.selection.bg_fill = rgb(colors.selection);
+    visuals.selection.stroke.color = rgb(colors.text);
+    visuals.window_corner_radius = DIALOG_RADIUS.into();
+    visuals.menu_corner_radius = 15.into();
+    visuals.window_stroke.color = rgb(colors.border);
+    visuals.widgets.noninteractive.bg_stroke.color = rgb(colors.border);
+    visuals.widgets.noninteractive.bg_fill = rgb(colors.surface);
+    visuals.widgets.noninteractive.weak_bg_fill = rgb(colors.surface);
+    visuals.widgets.noninteractive.corner_radius = CONTROL_RADIUS.into();
+    for (widget, fill, border, width) in [
+        (
+            &mut visuals.widgets.inactive,
+            colors.control.fill,
+            colors.field_border,
+            1.0_f32,
+        ),
+        (
+            &mut visuals.widgets.hovered,
+            colors.control.hover,
+            colors.focus,
+            1.0,
+        ),
+        (
+            &mut visuals.widgets.active,
+            colors.control.pressed,
+            colors.focus,
+            2.0,
+        ),
+        (
+            &mut visuals.widgets.open,
+            colors.control.pressed,
+            colors.focus,
+            1.0,
+        ),
+    ] {
+        widget.corner_radius = CONTROL_RADIUS.into();
+        widget.fg_stroke.color = rgb(colors.control.text);
+        widget.weak_bg_fill = rgb(fill);
+        widget.bg_fill = rgb(fill);
+        widget.bg_stroke = Stroke::new(width, rgb(border));
+        widget.expansion = 0.0;
     }
+    visuals
+}
+
+fn theme_key() -> egui::Id {
+    egui::Id::new("appearance-colors")
+}
+
+pub fn mode_colors(ctx: &egui::Context, dark: bool) -> ModeColors {
+    ctx.data(|data| data.get_temp::<[ModeColors; 2]>(theme_key()))
+        .map(|modes| modes[usize::from(dark)])
+        .unwrap_or_else(|| {
+            let default = Registry::default_theme();
+            default.colors(dark, default.seed)
+        })
+}
+
+pub fn colors(ui: &Ui) -> ModeColors {
+    mode_colors(ui.ctx(), ui.visuals().dark_mode)
 }
 
 pub fn appearance(ctx: &egui::Context, prefs: &Preferences) {
-    let theme = match prefs.theme {
+    let display = match prefs.theme {
         Theme::System => egui::ThemePreference::System,
         Theme::Light => egui::ThemePreference::Light,
         Theme::Dark => egui::ThemePreference::Dark,
     };
-    ctx.set_theme(theme);
+    ctx.set_theme(display);
     ctx.set_zoom_factor(f32::from(prefs.scale_percent) / 100.0);
-    ctx.data_mut(|data| data.insert_temp(egui::Id::new("primary-button-color"), rgb(prefs.accent)));
-    let colors = prefs.palette.colors();
-    for theme in [egui::Theme::Light, egui::Theme::Dark] {
-        ctx.style_mut_of(theme, |style| {
-            let mut visuals = match theme {
-                egui::Theme::Dark => Visuals::dark(),
-                egui::Theme::Light => Visuals::light(),
-            };
-            let (panel, card, field, ink, weak, label) = if visuals.dark_mode {
-                (
-                    [19, 23, 24],
-                    [29, 35, 36],
-                    [23, 28, 28],
-                    [237, 241, 245],
-                    [183, 192, 200],
-                    colors.on_dark,
-                )
-            } else {
-                (
-                    [245, 247, 247],
-                    [255, 255, 255],
-                    [255, 255, 255],
-                    [28, 36, 34],
-                    [77, 86, 81],
-                    colors.rail,
-                )
-            };
-            let tint = colors.tint;
-            let dark = visuals.dark_mode;
-            visuals.error_fg_color = rgb(if dark { [255, 166, 158] } else { [158, 42, 39] });
-            visuals.panel_fill = mix(rgb(panel), tint, if dark { 6 } else { 3 });
-            visuals.window_fill = mix(rgb(card), tint, if dark { 9 } else { 1 });
-            visuals.extreme_bg_color = mix(rgb(field), tint, if dark { 8 } else { 3 });
-            let ink = mix(rgb(ink), tint, 5);
-            visuals.widgets.noninteractive.fg_stroke.color = ink;
-            visuals.weak_text_color = Some(mix(rgb(weak), tint, 9));
-            visuals.hyperlink_color = label;
-            visuals.selection.bg_fill = mix(visuals.window_fill, tint, if dark { 35 } else { 21 });
-            visuals.selection.stroke.color = contrast(visuals.selection.bg_fill);
-            visuals.window_corner_radius = DIALOG_RADIUS.into();
-            visuals.menu_corner_radius = 15.into();
-            let surface = visuals.window_fill;
-            let border = mix(surface, tint, if dark { 30 } else { 18 });
-            visuals.window_stroke.color = border;
-            visuals.widgets.noninteractive.bg_stroke.color = border;
-            let focus = mix(ink, tint, 20);
-            for (widget, amount) in [
-                (&mut visuals.widgets.inactive, 3),
-                (&mut visuals.widgets.hovered, 12),
-                (&mut visuals.widgets.active, 21),
-                (&mut visuals.widgets.open, 15),
-            ] {
-                widget.corner_radius = CONTROL_RADIUS.into();
-                widget.fg_stroke.color = ink;
-                widget.weak_bg_fill = mix(surface, tint, amount);
-                widget.bg_fill = widget.weak_bg_fill;
-                if amount == 21 {
-                    widget.bg_stroke = Stroke::new(2.0_f32, focus);
-                } else {
-                    widget.bg_stroke = Stroke::new(
-                        1.0_f32,
-                        mix(surface, ink, if amount == 3 { 16 } else { 31 }),
-                    );
-                }
-                widget.expansion = 0.0;
-            }
-            visuals.widgets.noninteractive.corner_radius = CONTROL_RADIUS.into();
-            style.visuals = visuals;
+    let definition = Registry::new(&prefs.custom_themes).selected(&prefs.theme_id);
+    let modes = [false, true].map(|dark| definition.colors(dark, prefs.accent));
+    ctx.data_mut(|data| data.insert_temp(theme_key(), modes));
+    for (mode, dark) in [(egui::Theme::Light, false), (egui::Theme::Dark, true)] {
+        ctx.style_mut_of(mode, |style| {
+            style.visuals = theme_visuals(modes[usize::from(dark)], dark);
             let compact = prefs.density == Density::Compact;
             style.spacing.item_spacing = Vec2::new(10.0, if compact { 5.0 } else { 9.0 });
             style.spacing.scroll = egui::style::ScrollStyle::solid();
@@ -259,36 +200,54 @@ pub fn appearance(ctx: &egui::Context, prefs: &Preferences) {
 }
 
 pub fn accent(ui: &Ui) -> Color32 {
-    ui.ctx().data(|data| {
-        data.get_temp(egui::Id::new("primary-button-color"))
-            .unwrap_or(ui.visuals().selection.bg_fill)
-    })
+    rgb(colors(ui).accent)
 }
 
 pub fn primary_icon(ui: &mut Ui, icon: Icon, text: impl Into<String>) -> Response {
-    filled_action(ui, icon, text.into(), accent(ui))
+    filled_action(ui, icon, text.into(), colors(ui).primary)
 }
 
 pub fn danger_icon(ui: &mut Ui, icon: Icon, text: &str) -> Response {
-    filled_action(ui, icon, text.into(), ui.visuals().error_fg_color)
+    let colors = colors(ui);
+    let states = theme::states(
+        colors.error,
+        theme::contrast_ink(colors.error),
+        colors.surface,
+        colors.text,
+    );
+    filled_action(ui, icon, text.into(), states)
 }
 
-fn filled_action(ui: &mut Ui, icon: Icon, text: String, fill: Color32) -> Response {
-    let ink = contrast(fill);
+fn filled_action(ui: &mut Ui, icon: Icon, text: String, states: States) -> Response {
+    let enabled = ui.is_enabled();
+    let ink = rgb(if enabled {
+        states.text
+    } else {
+        states.disabled_text
+    });
+    let focus = colors(ui).focus;
+    let surface = ui.visuals().window_fill;
+    let backdrop = [surface.r(), surface.g(), surface.b()];
+    let outline = if theme::distinguishable(focus, backdrop) {
+        focus
+    } else {
+        theme::contrast_ink(backdrop)
+    };
     ui.scope(|ui| {
         let visuals = &mut ui.visuals_mut().widgets;
-        visuals.inactive.weak_bg_fill = fill;
-        visuals.inactive.bg_stroke = Stroke::NONE;
-        visuals.hovered.weak_bg_fill = mix(fill, ink, 5);
-        visuals.hovered.bg_stroke = Stroke::NONE;
-        visuals.active.weak_bg_fill = mix(fill, ink, 8);
-        visuals.active.bg_stroke = Stroke::NONE;
-        for state in [
-            &mut visuals.inactive,
-            &mut visuals.hovered,
-            &mut visuals.active,
+        for (widget, fill) in [
+            (&mut visuals.inactive, states.fill),
+            (&mut visuals.hovered, states.hover),
+            (&mut visuals.active, states.pressed),
         ] {
-            state.fg_stroke.color = ink;
+            let fill = if enabled { fill } else { states.disabled };
+            widget.weak_bg_fill = rgb(fill);
+            widget.bg_stroke = if enabled && !theme::distinguishable(fill, backdrop) {
+                Stroke::new(1.0_f32, rgb(outline))
+            } else {
+                Stroke::NONE
+            };
+            widget.fg_stroke.color = ink;
         }
         let label = locale::rich(text)
             .font(FontId::new(15.0, heading_family()))
@@ -555,7 +514,7 @@ fn field_label(ui: &mut Ui, text: &str) -> Response {
 
 fn field_style<R>(ui: &mut Ui, draw: impl FnOnce(&mut Ui) -> R) -> R {
     let border = field_outline(ui);
-    let focus = ui.visuals().hyperlink_color;
+    let focus = rgb(colors(ui).focus);
     ui.scope(|ui| {
         let visuals = ui.visuals_mut();
         let fill = visuals.extreme_bg_color;
@@ -595,7 +554,7 @@ pub fn checkbox(ui: &mut Ui, checked: &mut bool, label: impl AsRef<str>) -> Resp
 }
 
 fn field_outline(ui: &Ui) -> Color32 {
-    mix(ui.visuals().window_fill, ui.visuals().text_color(), 45)
+    rgb(colors(ui).field_border)
 }
 
 pub fn select<T: Copy + PartialEq>(

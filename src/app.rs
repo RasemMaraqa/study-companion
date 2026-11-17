@@ -19,7 +19,7 @@ use crate::{
     settings::SettingsDraft,
     storage::Store,
     timer::{BreakClock, FocusClock},
-    widgets::{self, CONTROL_RADIUS, NAV_TEXT},
+    widgets::{self, CONTROL_RADIUS, rgb},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -77,6 +77,8 @@ pub enum FileAction {
     Restore,
     ExportDatabase,
     ImportDatabase,
+    ImportTheme,
+    ExportTheme,
     Export,
     Folder(Id),
     OpenFile(Id),
@@ -352,6 +354,22 @@ impl StudyApp {
                         &["db", "sqlite", "sqlite3"],
                     );
             }
+            FileAction::ImportTheme | FileAction::ExportTheme => {
+                let title = if matches!(action, FileAction::ImportTheme) {
+                    "Import theme"
+                } else {
+                    "Export theme"
+                };
+                picker = picker
+                    .set_title(locale::translate(title))
+                    .add_filter("JSON", &["json"]);
+                if matches!(action, FileAction::ExportTheme) {
+                    picker = picker.set_file_name(format!(
+                        "{}.study-theme.json",
+                        self.settings.selected_theme().id
+                    ));
+                }
+            }
             FileAction::Export => {
                 picker = picker
                     .set_title(locale::translate("Export study history"))
@@ -379,12 +397,14 @@ impl StudyApp {
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             let selected = match action {
-                FileAction::Backup | FileAction::Export | FileAction::ExportDatabase => {
-                    picker.save_file()
-                }
-                FileAction::Restore | FileAction::ImportDatabase | FileAction::OpenFile(_) => {
-                    picker.pick_file()
-                }
+                FileAction::Backup
+                | FileAction::Export
+                | FileAction::ExportDatabase
+                | FileAction::ExportTheme => picker.save_file(),
+                FileAction::Restore
+                | FileAction::ImportDatabase
+                | FileAction::ImportTheme
+                | FileAction::OpenFile(_) => picker.pick_file(),
                 FileAction::Folder(_) => picker.pick_folder(),
             };
             let _ = sender.send(selected);
@@ -443,6 +463,23 @@ impl StudyApp {
                 }
                 Err(error) => Err(error),
             },
+            FileAction::ImportTheme => match Store::read_theme(&path) {
+                Ok(definition) => {
+                    self.settings.import_theme(definition);
+                    return;
+                }
+                Err(error) => {
+                    self.error(locale::message(
+                        "Could not import theme. {}",
+                        &[&locale::translate(&error.to_string())],
+                    ));
+                    return;
+                }
+            },
+            FileAction::ExportTheme => self
+                .store
+                .export_theme(self.settings.selected_theme(), &path)
+                .map(|()| "Theme exported."),
             FileAction::Folder(id) => {
                 if self.commit(|data| {
                     if let Some(pillar) = data.pillars.iter_mut().find(|p| p.id == id) {
@@ -513,16 +550,10 @@ impl StudyApp {
     fn sidebar(&mut self, ui: &mut Ui) {
         let width = ui.available_width();
         let fill = widgets::accent(ui);
-        let colors = self.data.preferences.palette.colors();
-        let dark = ui.visuals().dark_mode;
-        let rail = colors.navigation_surface(dark);
-        let selected = colors.navigation_active(dark);
-        let ink = if dark { NAV_TEXT } else { colors.rail };
-        let muted = if dark {
-            colors.on_dark
-        } else {
-            ui.visuals().weak_text_color()
-        };
+        let navigation = widgets::colors(ui).navigation;
+        let rail = rgb(navigation.fill);
+        let selected = rgb(navigation.pressed);
+        let ink = rgb(navigation.text);
         locale::row(ui, false, |ui| {
             let (mark, _) = ui.allocate_exact_size(Vec2::splat(38.0), egui::Sense::hover());
             ui.painter().rect_filled(mark, 13_u8, fill);
@@ -530,7 +561,7 @@ impl StudyApp {
             ui.with_layout(egui::Layout::top_down(locale::align()), |ui| {
                 let brand = if locale::rtl() { "رفيق" } else { "Study" };
                 ui.label(locale::rich(brand).heading().size(20.0).color(ink));
-                ui.label(locale::rich("Companion").color(muted).small());
+                ui.label(locale::rich("Companion").color(ink).small());
             });
         });
         ui.add_space(26.0);
@@ -549,7 +580,7 @@ impl StudyApp {
                     let visuals = &mut ui.visuals_mut().widgets;
                     visuals.inactive.weak_bg_fill = if active { selected } else { rail };
                     visuals.inactive.bg_stroke = Stroke::NONE;
-                    visuals.hovered.weak_bg_fill = selected;
+                    visuals.hovered.weak_bg_fill = rgb(navigation.hover);
                     visuals.hovered.bg_stroke = Stroke::NONE;
                     visuals.active.weak_bg_fill = selected;
                     visuals.active.bg_stroke = Stroke::new(2.0_f32, ink);
@@ -564,9 +595,7 @@ impl StudyApp {
                         .min_size(Vec2::new(width, 42.0))
                         .atom_ui(ui);
                     if let Some(rect) = button.rect(icon_id) {
-                        screen
-                            .icon()
-                            .draw(ui, rect, if active { ink } else { muted });
+                        screen.icon().draw(ui, rect, ink);
                     }
                     button.response
                 })
@@ -611,7 +640,7 @@ impl StudyApp {
             ui.add_space(16.0);
             ui.horizontal(|ui| {
                 ui.add_space(12.0);
-                ui.label(locale::rich(status).color(muted).small());
+                ui.label(locale::rich(status).color(ink).small());
             });
             if self.screen != Screen::Focus {
                 self.floating_timer_button(ui);
@@ -680,13 +709,12 @@ impl eframe::App for StudyApp {
                 .exact_width(navigation_width)
                 .frame(
                     Frame::new()
-                        .fill(
-                            self.data
-                                .preferences
-                                .palette
-                                .colors()
-                                .navigation_surface(ctx.style().visuals.dark_mode),
+                        .fill(rgb(widgets::mode_colors(
+                            ctx,
+                            ctx.style().visuals.dark_mode,
                         )
+                        .navigation
+                        .fill))
                         .inner_margin(Margin::symmetric(14, 19)),
                 )
                 .show(ctx, |ui| {

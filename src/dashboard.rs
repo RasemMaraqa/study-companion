@@ -1,14 +1,15 @@
 use crate::locale;
 
 use chrono::NaiveDate;
-use eframe::egui::{Color32, Frame, Margin, Stroke, Ui, Vec2};
+use eframe::egui::{Frame, Margin, Stroke, Ui, Vec2};
 
 use crate::{
     app::{Screen, StudyApp},
     editors::{Dialog, SubjectPickerFor},
     icons::{self, Icon},
     model::{self, DailyInterest},
-    widgets::{self, FEATURE_RADIUS},
+    theme::Feature,
+    widgets::{self, FEATURE_RADIUS, rgb},
 };
 
 impl StudyApp {
@@ -38,7 +39,7 @@ impl StudyApp {
     }
 
     fn focus_card(&mut self, ui: &mut Ui, today: NaiveDate, has_subjects: bool) {
-        let colors = self.data.preferences.palette.colors();
+        let colors = widgets::colors(ui).study;
         let width = ui.available_width();
         let show_art = width >= 465.0;
         let next = if self.clock.is_none() && self.rest.is_none() && self.data.pending.is_none() {
@@ -126,10 +127,11 @@ impl StudyApp {
             )
         };
         Frame::new()
-            .fill(colors.hero)
+            .fill(rgb(colors.surface))
             .corner_radius(FEATURE_RADIUS)
             .inner_margin(Margin::symmetric(24, 20))
             .show(ui, |ui| {
+                ui.visuals_mut().window_fill = rgb(colors.surface);
                 let width = (width - 48.0).max(0.0);
                 ui.set_min_width(width);
                 ui.set_min_height(126.0);
@@ -142,10 +144,10 @@ impl StudyApp {
                         ui.label(
                             locale::rich(title)
                                 .size(27.0)
-                                .color(Color32::WHITE)
+                                .color(rgb(colors.text))
                                 .strong(),
                         );
-                        ui.label(locale::rich(detail).color(colors.on_dark));
+                        ui.label(locale::rich(detail).color(rgb(colors.muted)));
                         ui.add_space(6.0);
                         let icon = if has_subjects
                             || self.clock.is_some()
@@ -182,7 +184,7 @@ impl StudyApp {
                     } else {
                         rect.right_center() - Vec2::new(68.0, 0.0)
                     };
-                    draw_open_book(ui, center, colors.on_dark, widgets::accent(ui));
+                    draw_open_book(ui, center, colors);
                 }
             });
     }
@@ -319,13 +321,15 @@ impl StudyApp {
     }
 }
 
-fn draw_open_book(ui: &Ui, center: eframe::egui::Pos2, ink: Color32, accent: Color32) {
+fn draw_open_book(ui: &Ui, center: eframe::egui::Pos2, colors: Feature) {
     let painter = ui.painter();
-    painter.circle_filled(center, 54.0, Color32::from_white_alpha(16));
+    let ink = rgb(colors.muted);
+    let accent = rgb(colors.accent);
+    painter.circle_filled(center, 54.0, rgb(colors.detail_fill));
     painter.circle_stroke(
         center,
         54.0,
-        Stroke::new(1.0_f32, Color32::from_white_alpha(40)),
+        Stroke::new(1.0_f32, rgb(colors.detail_border)),
     );
     Icon::Book.paint(ui, center, 57.0, ink);
     for (x, y, radius) in [(45.0, -32.0, 4.0), (-48.0, 25.0, 3.0)] {

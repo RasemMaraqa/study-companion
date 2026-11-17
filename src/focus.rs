@@ -2,14 +2,14 @@ use crate::locale;
 
 use std::{collections::HashSet, time::Duration};
 
-use eframe::egui::{self, Color32, Frame, Margin, Ui};
+use eframe::egui::{self, Frame, Margin, Ui};
 use uuid::Uuid;
 
 use crate::{
     app::{Screen, StudyApp, play_alert},
     editors::{Confirmation, Dialog, SubjectPickerFor},
     icons::{self, Icon},
-    model::{self, AtZero, Data, FocusMode, Id, Palette, Pending, Session, StudyBreak, TaskStatus},
+    model::{self, AtZero, Data, FocusMode, Id, Pending, Session, StudyBreak, TaskStatus},
     timer::{BreakClock, FocusReading},
     widgets::{self, FEATURE_RADIUS},
 };
@@ -404,7 +404,6 @@ impl StudyApp {
         };
         let clicked = timer_stage(
             ui,
-            self.data.preferences.palette,
             TimerDisplay {
                 caption,
                 detail,
@@ -575,7 +574,6 @@ impl StudyApp {
         let target = f64::from(self.break_minutes) * 60.0;
         let (start, skip) = timer_stage(
             ui,
-            self.data.preferences.palette,
             TimerDisplay {
                 caption: "Break",
                 detail: self
@@ -657,7 +655,6 @@ impl StudyApp {
             if left {
                 actions = timer_stage(
                     ui,
-                    self.data.preferences.palette,
                     TimerDisplay {
                         caption: self.data.pillar_name(session.pillar_id),
                         detail: caption,
@@ -777,7 +774,6 @@ impl StudyApp {
         };
         let end_break = timer_stage(
             ui,
-            self.data.preferences.palette,
             TimerDisplay {
                 caption,
                 detail: "Rest time",
@@ -847,61 +843,59 @@ struct TimerDisplay<'a> {
     resting: bool,
 }
 
-fn timer_stage<R>(
-    ui: &mut Ui,
-    palette: Palette,
-    face: TimerDisplay<'_>,
-    controls: impl FnOnce(&mut Ui) -> R,
-) -> R {
+fn timer_stage<R>(ui: &mut Ui, face: TimerDisplay<'_>, controls: impl FnOnce(&mut Ui) -> R) -> R {
     let width = (ui.available_width() - 48.0).max(0.0);
-    let colors = palette.colors();
+    let theme = widgets::colors(ui);
+    let colors = if face.resting {
+        theme.rest
+    } else {
+        theme.study
+    };
+    let rgb = widgets::rgb;
     let display = timer_digits(face.seconds, face.progress.map(|(_, target)| target));
     let digit_size = (width / (display.len() as f32 * 0.66)).clamp(30.0, 106.0);
     Frame::new()
-        .fill(if face.resting {
-            colors.rest
-        } else {
-            colors.hero
-        })
+        .fill(rgb(colors.surface))
         .corner_radius(FEATURE_RADIUS)
         .inner_margin(Margin::symmetric(24, 22))
         .show(ui, |ui| {
             ui.set_min_width(width);
             ui.vertical_centered(|ui| {
                 let visuals = ui.visuals_mut();
-                visuals.extreme_bg_color = Color32::from_white_alpha(42);
-                visuals.widgets.inactive.weak_bg_fill = Color32::from_white_alpha(22);
-                visuals.widgets.hovered.weak_bg_fill = Color32::from_white_alpha(38);
-                visuals.widgets.active.weak_bg_fill = Color32::from_white_alpha(50);
-                for state in [
-                    &mut visuals.widgets.inactive,
-                    &mut visuals.widgets.hovered,
-                    &mut visuals.widgets.active,
+                visuals.window_fill = rgb(colors.surface);
+                visuals.extreme_bg_color = rgb(colors.detail_fill);
+                for (state, fill) in [
+                    (&mut visuals.widgets.inactive, colors.control.fill),
+                    (&mut visuals.widgets.hovered, colors.control.hover),
+                    (&mut visuals.widgets.active, colors.control.pressed),
                 ] {
-                    state.fg_stroke.color = Color32::WHITE;
+                    state.fg_stroke.color = rgb(colors.control.text);
+                    state.weak_bg_fill = rgb(fill);
+                    state.bg_fill = rgb(fill);
+                    state.bg_stroke.color = rgb(colors.detail_border);
                 }
-                visuals.widgets.active.bg_stroke = egui::Stroke::new(2.0_f32, Color32::WHITE);
+                visuals.widgets.active.bg_stroke = egui::Stroke::new(2.0_f32, rgb(colors.text));
                 ui.label(
                     locale::rich(face.caption)
                         .heading()
                         .size(19.0)
-                        .color(Color32::WHITE),
+                        .color(rgb(colors.text)),
                 );
                 ui.add_space(3.0);
                 ui.label(
                     locale::rich(display)
                         .heading()
                         .size(digit_size)
-                        .color(Color32::WHITE),
+                        .color(rgb(colors.text)),
                 );
-                ui.label(locale::rich(face.detail).color(colors.on_dark));
+                ui.label(locale::rich(face.detail).color(rgb(colors.muted)));
                 if let Some((elapsed, target)) = face.progress {
                     ui.add_space(4.0);
                     ui.add(
                         egui::ProgressBar::new((elapsed / target).clamp(0.0, 1.0) as f32)
                             .desired_width(width.min(340.0))
                             .desired_height(5.0)
-                            .fill(widgets::accent(ui)),
+                            .fill(rgb(colors.accent)),
                     );
                 }
                 ui.add_space(8.0);

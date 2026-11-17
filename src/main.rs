@@ -12,6 +12,8 @@ mod model;
 mod onboarding;
 mod settings;
 mod storage;
+mod theme;
+mod theme_settings;
 mod timer;
 mod widgets;
 mod workspace;

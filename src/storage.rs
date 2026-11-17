@@ -2,7 +2,7 @@ use std::{
     collections::HashSet,
     error::Error,
     fs::{self, File, OpenOptions},
-    io::{self, Write},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
 };
 
@@ -13,6 +13,7 @@ use rusqlite::Connection;
 use crate::{
     database,
     model::{DATA_VERSION, DailyInterest, Data, FocusMode, Id, Pending, Session, seconds_between},
+    theme::{self, Definition, Registry},
 };
 
 pub type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -82,6 +83,11 @@ impl Store {
 
     fn current_version(mut data: Data) -> Result<Data> {
         validate(&data)?;
+        let preferences = &mut data.preferences;
+        let registry = Registry::new(&preferences.custom_themes);
+        if registry.get(&preferences.theme_id).is_none() {
+            preferences.theme_id = theme::DEFAULT_ID.to_owned();
+        }
         data.version = DATA_VERSION;
         Ok(data)
     }
@@ -111,6 +117,26 @@ impl Store {
     pub fn backup(&self, data: &Data, path: &Path) -> Result<()> {
         self.check_destination(path)?;
         write(path, &serde_json::to_vec_pretty(data)?)
+    }
+
+    pub fn read_theme(path: &Path) -> Result<Definition> {
+        let mut bytes = Vec::new();
+        File::open(path)?
+            .take(theme::FILE_LIMIT + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > theme::FILE_LIMIT {
+            return Err("Theme files must be 64 KB or smaller.".into());
+        }
+        let definition: Definition =
+            serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))?;
+        definition.validate()?;
+        Ok(definition)
+    }
+
+    pub fn export_theme(&self, definition: &Definition, path: &Path) -> Result<()> {
+        definition.validate()?;
+        self.check_destination(path)?;
+        write(path, &serde_json::to_vec_pretty(definition)?)
     }
 
     pub fn export(&self, data: &Data, path: &Path) -> Result<()> {
@@ -213,6 +239,7 @@ fn unique(ids: impl IntoIterator<Item = Id>) -> bool {
 fn validate(data: &Data) -> Result<()> {
     let settings = &data.settings;
     let prefs = &data.preferences;
+    Registry::new(&prefs.custom_themes).validate()?;
     if !matches!(data.version, 1..=DATA_VERSION)
         || !(1..=1440).contains(&settings.focus_minutes)
         || !(1..=1440).contains(&settings.break_minutes)
@@ -298,7 +325,43 @@ fn validate(data: &Data) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Density, Palette, Theme};
+    use crate::model::{Density, Theme};
+
+    #[test]
+    fn theme_settings_migrate_and_custom_definitions_round_trip() {
+        let profile = tempfile::tempdir().unwrap();
+        let path = profile.path().join("study-data-rust.db");
+        database::write_file(&path, &Data::default()).unwrap();
+        let connection = database::open_live(&path).unwrap();
+        connection.execute(
+            "UPDATE profile SET preferences = json_set(preferences, '$.palette', 'Rose', '$.accent', json('[17,48,69]'))",
+            [],
+        ).unwrap();
+        drop(connection);
+
+        let (store, mut data, _) = Store::open_dir(profile.path()).unwrap();
+        assert_eq!(data.preferences.theme_id, "Rose");
+        assert_eq!(data.preferences.accent, [17, 48, 69]);
+        assert!(data.preferences.custom_themes.is_empty());
+
+        let definition = Definition::new("Study violet".into(), [171, 90, 200]);
+        let theme_file = profile.path().join("study-violet.json");
+        store.export_theme(&definition, &theme_file).unwrap();
+        let imported = Store::read_theme(&theme_file).unwrap();
+        assert_eq!(imported, definition);
+        assert!(store.export_theme(&definition, &path).is_err());
+
+        data.preferences.theme_id.clone_from(&imported.id);
+        data.preferences.accent = imported.seed;
+        data.preferences.custom_themes.push(imported);
+        store.save(&data).unwrap();
+        let backup = profile.path().join("backup.json");
+        store.backup(&data, &backup).unwrap();
+        assert_eq!(Store::read(&backup).unwrap().preferences, data.preferences);
+        drop(store);
+        let (_, reopened, _) = Store::open_dir(profile.path()).unwrap();
+        assert_eq!(reopened.preferences, data.preferences);
+    }
 
     #[test]
     fn welcome_tour_is_only_pending_on_a_new_profile() {
@@ -350,12 +413,12 @@ mod tests {
         assert_eq!(data.task_name(&data.sessions[0]), "Read chapter");
         assert_eq!(data.sessions[0].seconds(), 300.0);
         assert_eq!(data.settings.focus_minutes, 30);
-        assert_eq!(data.preferences.palette, Palette::Forest);
+        assert_eq!(data.preferences.theme_id, theme::DEFAULT_ID);
         assert_eq!(fs::read(&legacy).unwrap(), old);
         assert!(Store::open_dir(profile.path()).is_err());
 
         data.preferences.theme = Theme::Dark;
-        data.preferences.palette = Palette::Ocean;
+        data.preferences.theme_id = "Ocean".into();
         data.preferences.density = Density::Compact;
         data.preferences.presets = [5, 15, 40];
         data.preferences.plan_presets = [20, 40, 80];

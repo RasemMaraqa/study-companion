@@ -423,3 +423,31 @@ Skip tour	تخطّى الجولة
 Start tour	بلّش الجولة
 Next	التالي
 Start using the app	بلّش تستخدم التطبيق
+New theme	ثيم جديد
+Edit theme	عدّل الثيم
+Delete theme	احذف الثيم
+Import theme	استورد ثيم
+Export theme	صدّر الثيم
+Theme exported.	تصدّر الثيم.
+Could not import theme. {}	ما قدرنا نستورد الثيم. {}
+Restore default theme	رجّع الثيم الأساسي
+Theme preset	اختار ثيم
+Built-in themes	الثيمات الجاهزة
+Custom themes	ثيماتك
+Theme name	اسم الثيم
+Seed color	اللون الأساسي
+Use this theme	اختار هالثيم
+Light preview	معاينة الوضع الفاتح
+Dark preview	معاينة الوضع الغامق
+Surface	خلفية البطاقات
+Field	حقل الإدخال
+Text	النص
+Border	الحدود
+Choose Save settings to apply your appearance changes.	اكبس احفظ الإعدادات عشان تطبّق تغييرات المظهر.
+This theme file uses an unsupported version.	إصدار ملف الثيم مش مدعوم.
+Theme IDs must use 1 to 64 letters, digits, hyphens, or underscores.	معرّف الثيم لازم يكون من 1 لـ 64 حرف إنجليزي أو رقم أو شرطة.
+Enter a theme name with 1 to 48 characters.	اكتب اسم للثيم من 1 لـ 48 حرف.
+The dark theme has colors without enough contrast.	ألوان الوضع الغامق قريبة من بعض. زيد التباين بينهم.
+The light theme has colors without enough contrast.	ألوان الوضع الفاتح قريبة من بعض. زيد التباين بينهم.
+A theme with this ID already exists.	في ثيم بنفس المعرّف.
+Theme files must be 64 KB or smaller.	ملف الثيم لازم يكون 64 كيلوبايت أو أقل.

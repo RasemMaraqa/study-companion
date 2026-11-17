@@ -1,0 +1,8 @@
+[
+  {"version":1,"id":"Forest","name":"Forest","seed":[224,158,111],"tint":[69,146,106],"anchor":[27,47,39]},
+  {"version":1,"id":"Ocean","name":"Ocean","seed":[123,189,241],"tint":[61,139,211],"anchor":[19,36,61]},
+  {"version":1,"id":"Plum","name":"Plum","seed":[199,160,244],"tint":[147,94,192],"anchor":[42,29,63]},
+  {"version":1,"id":"Rose","name":"Rose","seed":[245,157,187],"tint":[200,80,126],"anchor":[54,24,39]},
+  {"version":1,"id":"Amber","name":"Amber","seed":[244,190,102],"tint":[197,133,54],"anchor":[52,35,22]},
+  {"version":1,"id":"Slate","name":"Slate","seed":[169,192,225],"tint":[118,132,158],"anchor":[31,37,47]}
+]

@@ -6,9 +6,11 @@ use crate::{
     app::{FileAction, StudyApp, play_alert},
     icons::{self, Icon},
     model::{
-        self, AlertSound, AtZero, Data, Density, FocusMode, HomePage, Language, Palette,
-        Preferences, Settings, Theme, TimeFormat,
+        self, AlertSound, AtZero, Data, Density, FocusMode, HomePage, Language, Preferences,
+        Settings, Theme, TimeFormat,
     },
+    theme::{Definition, Registry},
+    theme_settings::{self, Editor},
     widgets,
 };
 
@@ -26,6 +28,7 @@ pub struct SettingsDraft {
     preferences: Preferences,
     section: Section,
     sound_preview_failed: bool,
+    theme_editor: Option<Editor>,
 }
 
 impl From<&Data> for SettingsDraft {
@@ -39,7 +42,21 @@ impl From<&Data> for SettingsDraft {
             preferences,
             section: Section::Appearance,
             sound_preview_failed: false,
+            theme_editor: None,
         }
+    }
+}
+
+impl SettingsDraft {
+    pub fn selected_theme(&self) -> &Definition {
+        Registry::new(&self.preferences.custom_themes).selected(&self.preferences.theme_id)
+    }
+
+    pub fn import_theme(&mut self, mut definition: Definition) {
+        if Registry::new(&self.preferences.custom_themes).contains_id(&definition.id) {
+            definition.assign_new_id();
+        }
+        self.theme_editor = Some(Editor::new(definition));
     }
 }
 
@@ -73,9 +90,21 @@ impl StudyApp {
         if section != Section::Data {
             ui.add_space(9.0);
             locale::row(ui, true, |ui| {
-                if widgets::primary_icon(ui, Icon::Save, "Save settings").clicked() {
+                let editing_theme =
+                    section == Section::Appearance && self.settings.theme_editor.is_some();
+                if ui
+                    .add_enabled_ui(!editing_theme, |ui| {
+                        widgets::primary_icon(ui, Icon::Save, "Save settings")
+                    })
+                    .inner
+                    .clicked()
+                {
                     let settings = self.settings.timer.clone();
                     let prefs = self.settings.preferences.clone();
+                    if let Err(error) = Registry::new(&prefs.custom_themes).validate() {
+                        self.error(error);
+                        return;
+                    }
                     let refresh_mode = prefs.focus_mode != self.data.preferences.focus_mode;
                     let refresh_length = settings.focus_minutes != self.data.settings.focus_minutes;
                     if self.commit(|data| {
@@ -112,47 +141,6 @@ impl StudyApp {
                 Language::ALL,
                 |language| language.label().into(),
             );
-            ui.add_space(7.0);
-            ui.label(locale::rich("Color theme").strong());
-            locale::row(ui, true, |ui| {
-                for &palette in Palette::ALL {
-                    let selected = prefs.palette == palette;
-                    let colors = palette.colors();
-                    let accent = widgets::rgb(colors.accent);
-                    let tile = egui::Button::new(
-                        locale::rich(palette.label())
-                            .color(widgets::NAV_TEXT)
-                            .strong(),
-                    )
-                    .fill(colors.rail)
-                    .stroke(egui::Stroke::new(
-                        if selected { 2.0_f32 } else { 1.0_f32 },
-                        if selected { accent } else { colors.active },
-                    ))
-                    .corner_radius(widgets::CONTROL_RADIUS)
-                    .min_size(egui::vec2(104.0, 36.0));
-                    let response = ui.add(tile).on_hover_text(if selected {
-                        locale::message("{} color theme selected", &[&(palette.label())])
-                    } else {
-                        locale::message("{} color theme", &[&(palette.label())])
-                    });
-                    ui.painter().circle_filled(
-                        egui::pos2(response.rect.left() + 12.0, response.rect.center().y),
-                        3.0,
-                        accent,
-                    );
-                    if selected {
-                        let x = response.rect.right() - 13.0;
-                        let y = response.rect.center().y;
-                        Icon::Done.paint(ui, egui::pos2(x, y), 14.0, accent);
-                    }
-                    if response.clicked() && !selected {
-                        prefs.palette = palette;
-                        prefs.accent = colors.accent;
-                    }
-                }
-            });
-            ui.add_space(4.0);
             ui.columns(2, |cols| {
                 widgets::select(
                     &mut cols[0],
@@ -177,16 +165,18 @@ impl StudyApp {
                     .step_by(5.0)
                     .text(locale::text("Interface size")),
             );
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                let label = ui.label(locale::rich("Accent color").strong());
-                ui.color_edit_button_srgb(&mut prefs.accent)
-                    .labelled_by(label.id);
-                if icons::action(ui, Icon::Undo, "Reset to theme accent").clicked() {
-                    prefs.accent = prefs.palette.colors().accent;
-                }
-            });
         });
+        ui.add_space(6.0);
+        let action = theme_settings::show(ui, prefs, &mut self.settings.theme_editor);
+        ui.label(
+            locale::rich("Choose Save settings to apply your appearance changes.")
+                .small()
+                .weak(),
+        );
+        if let Some(action) = action {
+            self.file(action, ui.ctx());
+        }
+        let prefs = &mut self.settings.preferences;
         ui.add_space(6.0);
         widgets::card(ui, |ui| {
             widgets::title(ui, "Navigation & time");

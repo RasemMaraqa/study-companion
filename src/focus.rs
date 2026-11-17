@@ -1,23 +1,35 @@
-use std::time::{Duration, Instant};
+use std::{collections::HashSet, time::Duration};
 
 use eframe::egui::{self, Color32, Frame, Margin, RichText, Ui};
 use uuid::Uuid;
 
 use crate::{
     app::{Screen, StudyApp, play_alert},
-    editors::{Confirmation, Dialog},
-    model::{self, AtZero, Data, FocusMode, Id, Palette, Pending, Session, TaskStatus},
-    timer::BreakClock,
+    editors::{Confirmation, Dialog, SubjectPickerFor},
+    icons::{self, Icon},
+    model::{self, AtZero, Data, FocusMode, Id, Palette, Pending, Session, StudyBreak, TaskStatus},
+    timer::{BreakClock, FocusReading},
     widgets::{self, FEATURE_RADIUS},
 };
 
 pub struct FocusDraft {
     pub pillar: Option<Id>,
     pub task: Option<Id>,
-    query: String,
+    pub subjects: HashSet<Id>,
     pub intention: String,
     pub mode: FocusMode,
     pub minutes: u16,
+}
+
+pub const WIDE_FOCUS_WIDTH: f32 = 980.0;
+const FLOATING_TIMER_SIZE: [f32; 2] = [260.0, 166.0];
+
+enum FloatingAction {
+    None,
+    Close,
+    OpenFocus,
+    TogglePause,
+    Unsupported,
 }
 
 impl FocusDraft {
@@ -25,7 +37,7 @@ impl FocusDraft {
         Self {
             pillar: None,
             task: None,
-            query: String::new(),
+            subjects: HashSet::new(),
             intention: String::new(),
             mode: data.preferences.focus_mode,
             minutes: data.settings.focus_minutes,
@@ -34,12 +46,184 @@ impl FocusDraft {
 }
 
 impl StudyApp {
+    pub fn floating_timer_button(&mut self, ui: &mut Ui) {
+        let label = if self.floating_timer {
+            "Hide floating timer"
+        } else {
+            "Floating timer"
+        };
+        let response = if ui.available_width() < 175.0 {
+            icons::only(ui, Icon::Float, label)
+        } else {
+            icons::action(ui, Icon::Float, label).on_hover_text("Show the clock above other apps")
+        };
+        if response.clicked() {
+            self.floating_timer = !self.floating_timer;
+            self.floating_timer_position = ui.input(|input| {
+                input
+                    .viewport()
+                    .outer_rect
+                    .map(|rect| rect.right_top() + egui::vec2(-FLOATING_TIMER_SIZE[0] - 24.0, 72.0))
+            });
+        }
+    }
+
+    pub fn show_floating_timer(&mut self, ctx: &egui::Context, controls_enabled: bool) {
+        if !self.floating_timer {
+            return;
+        }
+        let mut builder = egui::ViewportBuilder::default()
+            .with_title("Study Companion Timer")
+            .with_inner_size(FLOATING_TIMER_SIZE)
+            .with_resizable(false)
+            .with_maximize_button(false)
+            .with_minimize_button(false)
+            .with_taskbar(false)
+            .with_active(false)
+            .with_always_on_top();
+        if let Some(position) = self.floating_timer_position {
+            builder = builder.with_position(position);
+        }
+        let action = ctx.show_viewport_immediate(
+            egui::ViewportId::from_hash_of("floating-study-timer"),
+            builder,
+            |ctx, class| {
+                if class == egui::ViewportClass::Embedded {
+                    return FloatingAction::Unsupported;
+                }
+                if ctx.input(|input| input.viewport().close_requested()) {
+                    return FloatingAction::Close;
+                }
+                egui::CentralPanel::default()
+                    .frame(
+                        Frame::central_panel(&ctx.style()).inner_margin(Margin::symmetric(12, 8)),
+                    )
+                    .show(ctx, |ui| self.floating_timer_ui(ui, controls_enabled))
+                    .inner
+            },
+        );
+        match action {
+            FloatingAction::None => {}
+            FloatingAction::Close => {
+                self.floating_timer = false;
+                ctx.request_repaint();
+            }
+            FloatingAction::OpenFocus => {
+                if controls_enabled {
+                    self.go(Screen::Focus);
+                }
+                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
+            FloatingAction::TogglePause => self.toggle_focus_pause(),
+            FloatingAction::Unsupported => {
+                self.floating_timer = false;
+                self.error("This window manager couldn’t open the floating timer.");
+            }
+        }
+    }
+
+    fn floating_timer_ui(&self, ui: &mut Ui, controls_enabled: bool) -> FloatingAction {
+        let mut parts = ("Focus", "No timer running", None);
+        let mut pause = None;
+        if let Some(clock) = &self.clock {
+            let reading = clock.reading();
+            parts = (
+                self.data.pillar_name(clock.pending.session.pillar_id),
+                focus_status(clock.pending.mode, &reading),
+                Some(timer_digits(reading.displayed_seconds(), reading.target)),
+            );
+            if !reading.reached() {
+                pause = Some(if reading.running { "Pause" } else { "Resume" });
+            }
+        } else if let Some(rest) = &self.rest {
+            let remaining = rest.remaining();
+            let status = if remaining > 0.0 {
+                "Rest time"
+            } else {
+                "Break complete"
+            };
+            let total = model::seconds_between(rest.entry.start, rest.entry.end);
+            parts = (
+                "Break",
+                status,
+                Some(timer_digits(remaining.ceil(), Some(total))),
+            );
+        } else if self.data.pending.is_some() {
+            parts = ("Focus", "Session ready to recover", None);
+        }
+        let (title, status, time) = parts;
+        ui.vertical_centered(|ui| {
+            ui.add(egui::Label::new(RichText::new(title).strong()).truncate())
+                .on_hover_text(title);
+            if let Some(time) = time {
+                ui.label(RichText::new(time).heading().size(36.0));
+            }
+            ui.label(RichText::new(status).small().weak());
+            ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
+                ui.horizontal(|ui| {
+                    if let Some(label) = pause
+                        && ui
+                            .add_enabled_ui(controls_enabled, |ui| {
+                                icons::action(
+                                    ui,
+                                    if label == "Pause" {
+                                        Icon::Pause
+                                    } else {
+                                        Icon::Play
+                                    },
+                                    label,
+                                )
+                            })
+                            .inner
+                            .clicked()
+                    {
+                        return FloatingAction::TogglePause;
+                    }
+                    if icons::action(ui, Icon::Open, "Open Focus").clicked() {
+                        return FloatingAction::OpenFocus;
+                    }
+                    FloatingAction::None
+                })
+                .inner
+            })
+            .inner
+        })
+        .inner
+    }
+
+    fn toggle_focus_pause(&mut self) {
+        if let Some(clock) = &mut self.clock {
+            if clock.running() {
+                clock.pause();
+            } else {
+                clock.resume();
+            }
+            self.checkpoint();
+        }
+    }
+
     pub fn focus_pillar(&mut self, pillar: Id, task: Option<Id>) {
         self.focus.pillar = Some(pillar);
         self.focus.task = task;
-        self.focus.query.clear();
+        self.focus.subjects.insert(pillar);
         self.finish_message = None;
+        self.break_selected = false;
         self.go(Screen::Focus);
+    }
+
+    pub fn focus_plan(&mut self, pillar: Id, minutes: u16) {
+        self.focus_pillar(pillar, None);
+        self.focus.mode = if minutes > 0 {
+            FocusMode::Countdown
+        } else {
+            self.data.preferences.focus_mode
+        };
+        self.focus.minutes = if minutes > 0 {
+            minutes
+        } else {
+            self.data.settings.focus_minutes
+        };
     }
 
     pub fn tick_timers(&mut self, ctx: &egui::Context) {
@@ -95,12 +279,19 @@ impl StudyApp {
     }
 
     pub fn focus_ui(&mut self, ui: &mut Ui) {
-        widgets::heading(
-            ui,
-            "FOCUS STUDIO",
-            "Focus timer",
-            "Set an intention and give one pillar your attention.",
-        );
+        ui.horizontal_wrapped(|ui| {
+            ui.heading("Focus");
+            let (icon, label) = if self.focus_only {
+                (Icon::Minimize, "Exit focus view")
+            } else {
+                (Icon::Maximize, "Enter focus view")
+            };
+            if icons::only(ui, icon, label).clicked() {
+                self.focus_only = !self.focus_only;
+            }
+            self.floating_timer_button(ui);
+        });
+        ui.add_space(10.0);
         if self.clock.is_some() {
             self.active_focus_ui(ui);
             return;
@@ -113,43 +304,29 @@ impl StudyApp {
             self.break_ui(ui);
             return;
         }
-        if let Some(message) = self.finish_message.clone() {
-            widgets::card(ui, |ui| {
-                widgets::overline(ui, "SESSION SAVED");
-                widgets::title(ui, &message);
-                ui.label("Take a short break before your next session.");
-                ui.horizontal_wrapped(|ui| {
-                    let minutes = self.data.settings.break_minutes;
-                    if widgets::primary(ui, format!("Start {minutes}-minute break")).clicked() {
-                        self.rest = Some(BreakClock {
-                            started: Instant::now(),
-                            minutes,
-                            alerted: false,
-                        });
-                        self.finish_message = None;
-                    }
-                    if ui.button("New session").clicked() {
-                        self.finish_message = None;
-                    }
-                    if ui.button("View activity").clicked() {
-                        self.finish_message = None;
-                        self.go(Screen::Activity);
-                    }
-                });
-            });
+        ui.horizontal_wrapped(|ui| {
+            if icons::tab(ui, Icon::Book, "Study", !self.break_selected).clicked() {
+                self.break_selected = false;
+            }
+            if icons::tab(ui, Icon::Break, "Break", self.break_selected).clicked() {
+                self.break_selected = true;
+            }
+        });
+        ui.add_space(4.0);
+        if self.break_selected {
+            self.setup_break_ui(ui);
             return;
         }
         if self.data.pillars.iter().all(|p| p.archived) {
             widgets::card(ui, |ui| {
-                widgets::overline(ui, "FIRST SESSION");
-                widgets::title(ui, "Give your learning a home");
-                ui.label("A pillar brings together a subject’s tasks, files, and focus history.");
-                if widgets::primary(ui, "Create a learning pillar").clicked() {
+                widgets::title(ui, "What are you studying?");
+                ui.label("Add a class, project, or topic to start your first session.");
+                if widgets::primary_icon(ui, Icon::Add, "Add a subject").clicked() {
                     self.dialog =
                         Some(Dialog::pillar(None, Screen::Focus, self.data.pillars.len()));
                 }
                 if self.data.pillars.iter().any(|p| p.archived)
-                    && ui.button("View archived pillars").clicked()
+                    && icons::action(ui, Icon::Archive, "View archived subjects").clicked()
                 {
                     self.archived_pillars = true;
                     self.go(Screen::Roadmap);
@@ -161,195 +338,294 @@ impl StudyApp {
     }
 
     fn setup_focus_ui(&mut self, ui: &mut Ui) {
-        widgets::card(ui, |ui| {
-            widgets::title(ui, "Set up your session");
-            let query_changed = widgets::text_field(
-                ui,
-                "Find a pillar by name or description",
-                &mut self.focus.query,
-                false,
-            )
-            .changed();
-            let query = self.focus.query.trim().to_lowercase();
-            let mut pillars: Vec<_> = self
-                .data
-                .pillars
-                .iter()
-                .filter(|p| {
-                    !p.archived
-                        && (p.name.to_lowercase().contains(&query)
-                            || p.description.to_lowercase().contains(&query))
-                })
-                .collect();
-            pillars.sort_by_key(|p| p.name.to_lowercase());
-            let previous = self.focus.pillar;
-            if !pillars.iter().any(|p| Some(p.id) == self.focus.pillar) {
-                self.focus.pillar = None;
-            }
-            if query_changed && pillars.len() == 1 {
-                self.focus.pillar = Some(pillars[0].id);
-            }
-            let options: Vec<_> = std::iter::once(None)
-                .chain(pillars.iter().map(|p| Some(p.id)))
-                .collect();
-            widgets::select(
-                ui,
-                "focus-pillar",
-                "Learning pillar",
-                &mut self.focus.pillar,
-                &options,
-                |id| {
-                    id.map_or("Select a pillar", |id| self.data.pillar_name(id))
-                        .into()
-                },
-            );
-            if pillars.is_empty() {
-                ui.label(RichText::new("No pillars match this search.").weak());
-            }
-            if self.focus.pillar != previous {
-                self.focus.task = None;
-            }
-            widgets::text_field(
-                ui,
-                "Session intention (optional)",
-                &mut self.focus.intention,
-                false,
-            );
-            let tasks: Vec<_> = self
-                .data
-                .tasks
-                .iter()
-                .filter(|task| {
-                    Some(task.pillar_id) == self.focus.pillar
-                        && task.status != TaskStatus::Completed
-                })
-                .collect();
-            let task_ids: Vec<_> = std::iter::once(None)
-                .chain(tasks.iter().map(|task| Some(task.id)))
-                .collect();
-            if !task_ids.contains(&self.focus.task) {
-                self.focus.task = None;
-            }
-            widgets::select(
-                ui,
-                "focus-task",
-                "Task (optional)",
-                &mut self.focus.task,
-                &task_ids,
-                |id| {
-                    tasks
-                        .iter()
-                        .find(|task| Some(task.id) == id)
-                        .map_or("No task", |task| &task.title)
-                        .into()
-                },
-            );
-            widgets::select(
-                ui,
-                "focus-mode",
-                "Timer mode",
-                &mut self.focus.mode,
-                FocusMode::ALL,
-                |mode| mode.label().into(),
-            );
-            let target = match self.focus.mode {
-                FocusMode::Stopwatch => {
-                    ui.label("Count up until you’re ready to finish.");
-                    0
-                }
-                FocusMode::Countdown => {
-                    widgets::minutes(ui, "Countdown length", &mut self.focus.minutes, 1..=1440);
-                    ui.horizontal_wrapped(|ui| {
-                        ui.label("Presets");
-                        for minutes in self.data.preferences.presets {
-                            if ui.button(format!("{minutes} min")).clicked() {
-                                self.focus.minutes = minutes;
-                            }
-                        }
-                    });
-                    ui.label(
-                        RichText::new(format!(
-                            "At zero · {}",
-                            self.data.preferences.at_zero.label()
-                        ))
-                        .weak(),
-                    );
-                    self.focus.minutes
-                }
-                FocusMode::DailyTarget => {
-                    let remaining = self.data.daily_remaining();
-                    if self.data.settings.day_minutes[model::day_index(model::today())] == 0 {
-                        ui.label("No study time is scheduled for today.");
-                    } else if remaining == 0 {
-                        ui.label("Today’s study target is already met.");
-                    } else {
-                        ui.label(format!(
-                            "{remaining} minute{} left toward today’s target.",
-                            if remaining == 1 { "" } else { "s" }
-                        ));
-                    }
-                    remaining
-                }
-            };
-            ui.add_space(3.0);
-            let can_start = self.focus.pillar.is_some()
-                && (self.focus.mode == FocusMode::Stopwatch || target > 0);
-            if ui
-                .add_enabled_ui(can_start, |ui| widgets::primary(ui, "Start session"))
-                .inner
-                .clicked()
-                && let Some(pillar_id) = self.focus.pillar
-            {
-                let now = model::now();
-                let task = self
-                    .data
-                    .tasks
+        let mut pillars: Vec<_> = self
+            .data
+            .pillars
+            .iter()
+            .filter(|p| !p.archived)
+            .map(|p| (p.id, p.name.clone()))
+            .collect();
+        pillars.sort_by_key(|(_, name)| name.to_lowercase());
+        self.focus
+            .subjects
+            .retain(|id| pillars.iter().any(|(pillar, _)| pillar == id));
+        if !pillars.iter().any(|(id, _)| Some(*id) == self.focus.pillar) {
+            self.focus.pillar = if let [(id, _)] = pillars.as_slice() {
+                Some(*id)
+            } else {
+                pillars
                     .iter()
-                    .find(|t| Some(t.id) == self.focus.task && t.pillar_id == pillar_id);
-                let session = Session {
-                    id: Uuid::new_v4(),
-                    pillar_id,
-                    start: now,
-                    end: now,
-                    intention: self.focus.intention.trim().into(),
-                    task_id: task.map(|t| t.id),
-                    task_title: task.map_or(String::new(), |t| t.title.clone()),
-                    spans: vec![],
-                    source: "Timer".into(),
-                };
-                let pending = Pending {
-                    session,
-                    mode: self.focus.mode,
-                    target_minutes: target,
-                    continuing: false,
-                };
-                if self.commit(|data| data.pending = Some(pending.clone())) {
-                    self.begin_clock(pending, false);
-                }
+                    .find(|(id, _)| self.focus.subjects.contains(id))
+                    .map(|(id, _)| *id)
+            };
+            self.focus.task = None;
+        }
+        if let Some(id) = self.focus.pillar {
+            self.focus.subjects.insert(id);
+        }
+        ui.horizontal_wrapped(|ui| {
+            for mode in [
+                FocusMode::Countdown,
+                FocusMode::Stopwatch,
+                FocusMode::DailyTarget,
+            ] {
+                ui.selectable_value(&mut self.focus.mode, mode, mode.label());
             }
+        });
+        widgets::adaptive_panels(ui, WIDE_FOCUS_WIDTH, 0.62, |ui, left| {
+            if left {
+                self.study_preview(ui);
+            } else {
+                self.study_options(ui, &pillars);
+            }
+        });
+    }
+
+    fn study_preview(&mut self, ui: &mut Ui) {
+        let target = match self.focus.mode {
+            FocusMode::Stopwatch => 0,
+            FocusMode::Countdown => self.focus.minutes,
+            FocusMode::DailyTarget => self.data.daily_remaining(),
+        };
+        let subject = self.focus.pillar.map(|id| self.data.pillar_name(id));
+        let can_start =
+            subject.is_some() && (self.focus.mode == FocusMode::Stopwatch || target > 0);
+        let caption = subject.unwrap_or("Choose a subject to start");
+        let detail = match self.focus.mode {
+            FocusMode::Stopwatch => "Count up",
+            FocusMode::Countdown => "Countdown",
+            FocusMode::DailyTarget if target > 0 => "Time left toward today’s goal",
+            FocusMode::DailyTarget => "No time left toward today’s goal",
+        };
+        let clicked = timer_stage(
+            ui,
+            self.data.preferences.palette,
+            TimerDisplay {
+                caption,
+                detail,
+                seconds: f64::from(target) * 60.0,
+                progress: (target > 0).then_some((0.0, f64::from(target) * 60.0)),
+                resting: false,
+            },
+            |ui| {
+                if subject.is_none() {
+                    widgets::primary_icon(ui, Icon::Book, "Choose subjects").clicked()
+                } else {
+                    ui.add_enabled_ui(can_start, |ui| {
+                        widgets::primary_icon(ui, Icon::Play, "Start studying")
+                    })
+                    .inner
+                    .clicked()
+                }
+            },
+        );
+        if clicked {
+            if let Some(pillar) = self.focus.pillar {
+                self.start_focus(pillar, target);
+            } else {
+                self.dialog = Some(Dialog::subjects(
+                    SubjectPickerFor::Focus,
+                    self.focus.subjects.clone(),
+                ));
+            }
+        }
+    }
+
+    fn study_options(&mut self, ui: &mut Ui, pillars: &[(Id, String)]) {
+        widgets::card(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.strong("Subject");
+                if let Some(id) = self.focus.pillar.filter(|_| self.focus.subjects.len() <= 1) {
+                    ui.label(self.data.pillar_name(id));
+                }
+                if icons::action(ui, Icon::Book, "Choose subjects").clicked() {
+                    self.dialog = Some(Dialog::subjects(
+                        SubjectPickerFor::Focus,
+                        self.focus.subjects.clone(),
+                    ));
+                }
+            });
+            if self.focus.subjects.len() > 1 {
+                ui.horizontal_wrapped(|ui| {
+                    for (id, name) in pillars
+                        .iter()
+                        .filter(|(id, _)| self.focus.subjects.contains(id))
+                    {
+                        if ui
+                            .selectable_value(&mut self.focus.pillar, Some(*id), name)
+                            .changed()
+                        {
+                            self.focus.task = None;
+                        }
+                    }
+                });
+            }
+            if self.focus.mode == FocusMode::Countdown {
+                ui.separator();
+                widgets::minutes(ui, "Study time", &mut self.focus.minutes, 1..=1440);
+                ui.horizontal_wrapped(|ui| {
+                    for minutes in self.data.preferences.presets {
+                        ui.selectable_value(
+                            &mut self.focus.minutes,
+                            minutes,
+                            format!("{minutes} min"),
+                        );
+                    }
+                });
+            }
+            self.session_options(ui);
+        });
+    }
+
+    fn session_options(&mut self, ui: &mut Ui) {
+        let tasks: Vec<_> = self
+            .data
+            .tasks
+            .iter()
+            .filter(|task| {
+                Some(task.pillar_id) == self.focus.pillar && task.status != TaskStatus::Completed
+            })
+            .collect();
+        if !tasks.iter().any(|task| Some(task.id) == self.focus.task) {
+            self.focus.task = None;
+        }
+        if let Some(task) = tasks.iter().find(|task| Some(task.id) == self.focus.task) {
+            ui.label(format!("Task · {}", task.title));
+        }
+        egui::CollapsingHeader::new("Session details (optional)")
+            .default_open(!self.focus.intention.is_empty())
+            .show(ui, |ui| {
+                if !tasks.is_empty() {
+                    let task_ids: Vec<_> = std::iter::once(None)
+                        .chain(tasks.iter().map(|task| Some(task.id)))
+                        .collect();
+                    widgets::select(
+                        ui,
+                        "focus-task",
+                        "Task",
+                        &mut self.focus.task,
+                        &task_ids,
+                        |id| {
+                            tasks
+                                .iter()
+                                .find(|task| Some(task.id) == id)
+                                .map_or("No task", |task| &task.title)
+                                .into()
+                        },
+                    );
+                }
+                widgets::text_field(
+                    ui,
+                    "What do you want to work on?",
+                    &mut self.focus.intention,
+                    false,
+                );
+            });
+    }
+
+    fn start_focus(&mut self, pillar_id: Id, target: u16) {
+        let now = model::now();
+        let task = self.data.tasks.iter().find(|t| {
+            Some(t.id) == self.focus.task
+                && t.pillar_id == pillar_id
+                && t.status != TaskStatus::Completed
+        });
+        let pending = Pending {
+            session: Session {
+                id: Uuid::new_v4(),
+                pillar_id,
+                start: now,
+                end: now,
+                intention: self.focus.intention.trim().into(),
+                task_id: task.map(|t| t.id),
+                task_title: task.map_or(String::new(), |t| t.title.clone()),
+                spans: vec![],
+                source: "Timer".into(),
+            },
+            mode: self.focus.mode,
+            target_minutes: target,
+            continuing: false,
+        };
+        if self.commit(|data| data.pending = Some(pending.clone())) {
+            self.finish_message = None;
+            self.begin_clock(pending, false);
+        }
+    }
+
+    fn setup_break_ui(&mut self, ui: &mut Ui) {
+        widgets::adaptive_panels(ui, WIDE_FOCUS_WIDTH, 0.62, |ui, left| {
+            if left {
+                self.break_preview(ui);
+            } else {
+                self.break_options(ui);
+            }
+        });
+    }
+
+    fn break_preview(&mut self, ui: &mut Ui) {
+        let target = f64::from(self.break_minutes) * 60.0;
+        let (start, skip) = timer_stage(
+            ui,
+            self.data.preferences.palette,
+            TimerDisplay {
+                caption: "Break",
+                detail: self
+                    .finish_message
+                    .as_deref()
+                    .unwrap_or("Take a moment to recharge"),
+                seconds: target,
+                progress: Some((0.0, target)),
+                resting: true,
+            },
+            |ui| {
+                let start = widgets::primary_icon(ui, Icon::Break, "Start break").clicked();
+                let skip = self.finish_message.is_some()
+                    && icons::action(ui, Icon::Next, "Skip break").clicked();
+                (start, skip)
+            },
+        );
+        if start {
+            let start = model::now();
+            let entry = StudyBreak {
+                id: Uuid::new_v4(),
+                start,
+                end: start + chrono::Duration::minutes(i64::from(self.break_minutes)),
+            };
+            if self.commit(|data| data.breaks.push(entry.clone())) {
+                self.rest = Some(BreakClock::new(entry));
+                self.finish_message = None;
+            }
+        }
+        if skip {
+            self.break_selected = false;
+            self.finish_message = None;
+        }
+    }
+
+    fn break_options(&mut self, ui: &mut Ui) {
+        widgets::card(ui, |ui| {
+            widgets::minutes(ui, "Break length", &mut self.break_minutes, 1..=1440);
+            ui.horizontal_wrapped(|ui| {
+                for minutes in [5, 10, 15] {
+                    ui.selectable_value(&mut self.break_minutes, minutes, format!("{minutes} min"));
+                }
+                if self.finish_message.is_some()
+                    && icons::action(ui, Icon::History, "View study history").clicked()
+                {
+                    self.go(Screen::Activity);
+                }
+            });
         });
     }
 
     fn active_focus_ui(&mut self, ui: &mut Ui) {
         let Some(clock) = &self.clock else { return };
-        let seconds = clock.seconds();
-        let target = f64::from(clock.pending.target_minutes) * 60.0;
-        let countdown = target > 0.0 && !clock.pending.continuing;
-        let reached = countdown && seconds >= target;
-        let running = clock.running();
-        let caption = match (reached, running, countdown) {
-            (true, false, _) => "TARGET REACHED · PAUSED",
-            (true, true, _) => "TARGET REACHED",
-            (false, false, _) => "PAUSED",
-            (false, true, true) if clock.pending.mode == FocusMode::DailyTarget => "DAILY TARGET",
-            (false, true, true) => "COUNTDOWN",
-            _ => "FOCUS IN PROGRESS",
-        };
-        let display = if countdown {
-            (target - seconds).max(0.0).ceil()
-        } else {
-            seconds
-        };
+        let reading = clock.reading();
+        let reached = reading.reached();
+        let running = reading.running;
+        let countdown = reading.target.is_some();
+        let seconds = reading.elapsed;
+        let caption = focus_status(clock.pending.mode, &reading);
         let note = if reached {
             format!(
                 "{} studied · Finish or keep studying",
@@ -358,71 +634,95 @@ impl StudyApp {
         } else if countdown {
             format!("{} studied", model::clock(seconds))
         } else {
-            "Active study time".into()
+            "Time studied".into()
         };
-        let session = clock.pending.session.clone();
-        timer_face(
-            ui,
-            self.data.preferences.palette,
-            caption,
-            display,
-            &note,
-            countdown.then_some(seconds / target),
-        );
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .button(if running { "Pause" } else { "Resume" })
-                .clicked()
-            {
-                if let Some(clock) = &mut self.clock {
-                    if running {
-                        clock.pause();
-                    } else {
-                        clock.resume();
+        let session = &clock.pending.session;
+        let task = self.data.task_name(session);
+        let wide = ui.available_width() >= WIDE_FOCUS_WIDTH;
+        let mut actions = (false, false, false);
+        widgets::adaptive_panels(ui, WIDE_FOCUS_WIDTH, 0.62, |ui, left| {
+            if left {
+                actions = timer_stage(
+                    ui,
+                    self.data.preferences.palette,
+                    TimerDisplay {
+                        caption: self.data.pillar_name(session.pillar_id),
+                        detail: caption,
+                        seconds: reading.displayed_seconds(),
+                        progress: reading.target.map(|target| (seconds, target)),
+                        resting: false,
+                    },
+                    |ui| {
+                        if reached {
+                            let finish =
+                                widgets::primary_icon(ui, Icon::Done, "Finish session").clicked();
+                            (
+                                false,
+                                finish,
+                                icons::action(ui, Icon::Play, "Keep studying").clicked(),
+                            )
+                        } else {
+                            let toggle = widgets::primary_icon(
+                                ui,
+                                if running { Icon::Pause } else { Icon::Play },
+                                if running { "Pause" } else { "Resume" },
+                            )
+                            .clicked();
+                            (
+                                toggle,
+                                icons::action(ui, Icon::Stop, "Finish session").clicked(),
+                                false,
+                            )
+                        }
+                    },
+                );
+            } else if wide || !session.intention.is_empty() || !task.is_empty() {
+                widgets::card(ui, |ui| {
+                    widgets::title(ui, "This session");
+                    if wide || countdown {
+                        ui.strong(format!("{} studied", model::duration(seconds)));
                     }
-                }
-                self.checkpoint();
-            }
-            if widgets::primary(ui, "Finish session").clicked()
-                && let Some(clock) = &self.clock
-            {
-                let mut session = clock.snapshot().session;
-                session.end = session.end.max(model::now());
-                self.save_session(session);
-            }
-            if reached && ui.button("Keep studying").clicked() {
-                if let Some(clock) = &mut self.clock {
-                    clock.pending.continuing = true;
-                    clock.resume();
-                }
-                self.checkpoint();
+                    if let Some(target) = reading.target {
+                        ui.label(format!("{} target", model::duration(target)));
+                    }
+                    if !task.is_empty() {
+                        ui.label(format!("Task · {task}"));
+                    }
+                    if !session.intention.is_empty() {
+                        ui.label(&session.intention);
+                    }
+                });
+            } else if countdown {
+                ui.label(RichText::new(&note).weak());
             }
         });
-        widgets::card(ui, |ui| {
-            widgets::overline(ui, "NOW STUDYING");
-            widgets::title(ui, self.data.pillar_name(session.pillar_id));
-            if !session.intention.is_empty() {
-                ui.label(&session.intention);
-            }
-            let task = self.data.task_name(&session);
-            if !task.is_empty() {
-                ui.label(format!("Task · {task}"));
-            }
-        });
+        let (toggle, finish, keep) = actions;
+        if toggle {
+            self.toggle_focus_pause();
+        }
+        if finish && let Some(clock) = &self.clock {
+            let mut session = clock.snapshot().session;
+            session.end = session.end.max(model::now());
+            self.save_session(session);
+        }
+        if keep && let Some(clock) = &mut self.clock {
+            clock.pending.continuing = true;
+            clock.resume();
+            self.checkpoint();
+        }
     }
 
     fn recovery_ui(&mut self, ui: &mut Ui, pending: Pending) {
         widgets::card(ui, |ui| {
-            widgets::overline(ui, "SESSION RECOVERY");
             widgets::title(ui, "Pick up where you left off");
             ui.label(format!(
                 "{} · {} saved",
                 self.data.pillar_name(pending.session.pillar_id),
                 model::clock(pending.session.seconds())
             ));
-            ui.label("The app recovered your last checkpoint. Time while the app was closed is excluded.");
+            ui.label("Resume the timer or save the study time already recorded.");
             ui.horizontal_wrapped(|ui| {
-                if widgets::primary(ui, "Resume session").clicked() {
+                if widgets::primary_icon(ui, Icon::Play, "Resume session").clicked() {
                     self.begin_clock(pending.clone(), true);
                 }
                 if ui
@@ -436,7 +736,7 @@ impl StudyApp {
                     session.source = "Recovered".into();
                     self.save_session(session);
                 }
-                if ui.button("Discard session").clicked() {
+                if icons::action(ui, Icon::Delete, "Discard session").clicked() {
                     self.dialog = Some(Dialog::confirm(Confirmation::Discard));
                 }
             });
@@ -446,64 +746,145 @@ impl StudyApp {
     fn break_ui(&mut self, ui: &mut Ui) {
         let Some(rest) = &self.rest else { return };
         let remaining = rest.remaining();
-        timer_face(
+        let total = model::seconds_between(rest.entry.start, rest.entry.end);
+        let caption = if remaining > 0.0 {
+            "Break"
+        } else {
+            "Break complete"
+        };
+        let end_break = timer_stage(
             ui,
             self.data.preferences.palette,
-            if remaining > 0.0 {
-                "BREAK TIME"
-            } else {
-                "BREAK COMPLETE"
+            TimerDisplay {
+                caption,
+                detail: "Rest time",
+                seconds: remaining.ceil(),
+                progress: Some((total - remaining, total)),
+                resting: true,
             },
-            remaining.ceil(),
-            "Take a breath, stretch, or get some water.",
-            Some(1.0 - remaining / (f64::from(rest.minutes) * 60.0)),
+            |ui| {
+                widgets::primary_icon(
+                    ui,
+                    if remaining > 0.0 {
+                        Icon::Stop
+                    } else {
+                        Icon::Play
+                    },
+                    if remaining > 0.0 {
+                        "End break"
+                    } else {
+                        "Back to study"
+                    },
+                )
+                .clicked()
+            },
         );
-        if widgets::primary(ui, if remaining > 0.0 { "End break" } else { "Done" }).clicked() {
-            self.rest = None;
+        if end_break {
+            let id = rest.entry.id;
+            let end = rest.entry.end - chrono::Duration::milliseconds((remaining * 1000.0) as i64);
+            if remaining <= 0.0
+                || self.commit(|data| {
+                    if let Some(entry) = data.breaks.iter_mut().find(|entry| entry.id == id) {
+                        entry.end = end.max(entry.start + chrono::Duration::milliseconds(1));
+                    }
+                })
+            {
+                self.rest = None;
+                self.break_selected = false;
+            }
         }
     }
 }
 
-fn timer_face(
+fn focus_status(mode: FocusMode, reading: &FocusReading) -> &'static str {
+    match (reading.reached(), reading.running, reading.target.is_some()) {
+        (true, false, _) => "Time’s up · Paused",
+        (true, true, _) => "Time’s up",
+        (false, false, _) => "Paused",
+        (false, true, true) if mode == FocusMode::DailyTarget => "Today’s goal",
+        (false, true, true) => "Time remaining",
+        _ => "Studying",
+    }
+}
+
+fn timer_digits(seconds: f64, target: Option<f64>) -> String {
+    let time = seconds as u64;
+    if time < 3600 && target.is_none_or(|target| target < 3600.0) {
+        format!("{:02}:{:02}", time / 60, time % 60)
+    } else {
+        model::clock(seconds)
+    }
+}
+
+struct TimerDisplay<'a> {
+    caption: &'a str,
+    detail: &'a str,
+    seconds: f64,
+    progress: Option<(f64, f64)>,
+    resting: bool,
+}
+
+fn timer_stage<R>(
     ui: &mut Ui,
     palette: Palette,
-    caption: &str,
-    seconds: f64,
-    note: &str,
-    progress: Option<f64>,
-) {
-    let width = ui.available_width();
+    face: TimerDisplay<'_>,
+    controls: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    let width = (ui.available_width() - 48.0).max(0.0);
     let colors = palette.colors();
+    let display = timer_digits(face.seconds, face.progress.map(|(_, target)| target));
+    let digit_size = (width / (display.len() as f32 * 0.66)).clamp(30.0, 106.0);
     Frame::new()
-        .fill(colors.hero)
+        .fill(if face.resting {
+            colors.rest
+        } else {
+            colors.hero
+        })
         .corner_radius(FEATURE_RADIUS)
-        .inner_margin(Margin::symmetric(20, 25))
+        .inner_margin(Margin::symmetric(24, 22))
         .show(ui, |ui| {
-            ui.set_min_width((width - 40.0).max(0.0));
+            ui.set_min_width(width);
             ui.vertical_centered(|ui| {
+                let visuals = ui.visuals_mut();
+                visuals.extreme_bg_color = Color32::from_white_alpha(42);
+                visuals.widgets.inactive.weak_bg_fill = Color32::from_white_alpha(22);
+                visuals.widgets.hovered.weak_bg_fill = Color32::from_white_alpha(38);
+                visuals.widgets.active.weak_bg_fill = Color32::from_white_alpha(50);
+                for state in [
+                    &mut visuals.widgets.inactive,
+                    &mut visuals.widgets.hovered,
+                    &mut visuals.widgets.active,
+                ] {
+                    state.fg_stroke.color = Color32::WHITE;
+                }
+                visuals.widgets.active.bg_stroke = egui::Stroke::new(2.0_f32, Color32::WHITE);
                 ui.label(
-                    RichText::new(caption)
-                        .color(colors.on_dark)
-                        .size(12.0)
-                        .strong(),
+                    RichText::new(face.caption)
+                        .heading()
+                        .size(19.0)
+                        .color(Color32::WHITE),
                 );
+                ui.add_space(3.0);
                 ui.label(
-                    RichText::new(model::clock(seconds))
-                        .monospace()
-                        .color(Color32::WHITE)
-                        .size(58.0),
+                    RichText::new(display)
+                        .heading()
+                        .size(digit_size)
+                        .color(Color32::WHITE),
                 );
-                ui.label(RichText::new(note).color(colors.on_dark));
-                if let Some(progress) = progress {
-                    ui.add_space(8.0);
-                    let width = ui.available_width().min(260.0);
+                ui.label(RichText::new(face.detail).color(colors.on_dark));
+                if let Some((elapsed, target)) = face.progress {
+                    ui.add_space(4.0);
                     ui.add(
-                        egui::ProgressBar::new(progress.clamp(0.0, 1.0) as f32)
-                            .desired_width(width)
-                            .desired_height(7.0)
+                        egui::ProgressBar::new((elapsed / target).clamp(0.0, 1.0) as f32)
+                            .desired_width(width.min(340.0))
+                            .desired_height(5.0)
                             .fill(widgets::accent(ui)),
                     );
                 }
-            });
-        });
+                ui.add_space(8.0);
+                controls(ui)
+            })
+            .inner
+        })
+        .inner
 }

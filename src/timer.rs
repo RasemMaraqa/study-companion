@@ -1,12 +1,30 @@
 use std::time::{Duration, Instant};
 
-use crate::model::{ActiveSpan, Pending, Timestamp, now};
+use crate::model::{ActiveSpan, Pending, StudyBreak, Timestamp, now, seconds_between};
 
 pub struct FocusClock {
     pub pending: Pending,
     run: Option<(Instant, Timestamp)>,
     pub last_checkpoint: Instant,
     pub alerted: bool,
+}
+
+pub struct FocusReading {
+    pub elapsed: f64,
+    pub target: Option<f64>,
+    pub running: bool,
+}
+
+impl FocusReading {
+    pub fn displayed_seconds(&self) -> f64 {
+        self.target.map_or(self.elapsed, |target| {
+            (target - self.elapsed).max(0.0).ceil()
+        })
+    }
+
+    pub fn reached(&self) -> bool {
+        self.target.is_some_and(|target| self.elapsed >= target)
+    }
 }
 
 impl FocusClock {
@@ -49,6 +67,15 @@ impl FocusClock {
                 .map_or(0.0, |(started, _)| started.elapsed().as_secs_f64())
     }
 
+    pub fn reading(&self) -> FocusReading {
+        FocusReading {
+            elapsed: self.seconds(),
+            target: (self.pending.target_minutes > 0 && !self.pending.continuing)
+                .then_some(f64::from(self.pending.target_minutes) * 60.0),
+            running: self.running(),
+        }
+    }
+
     pub fn snapshot(&self) -> Pending {
         let mut pending = self.pending.clone();
         if let Some((started, start)) = self.run {
@@ -70,14 +97,34 @@ impl FocusClock {
 }
 
 pub struct BreakClock {
-    pub started: Instant,
-    pub minutes: u16,
+    pub entry: StudyBreak,
+    started: Instant,
+    remaining_at_start: f64,
     pub alerted: bool,
 }
 
 impl BreakClock {
+    pub fn recover(entries: &[StudyBreak]) -> Option<Self> {
+        let current = now();
+        entries
+            .iter()
+            .filter(|entry| entry.start <= current && entry.end > current)
+            .max_by_key(|entry| entry.start)
+            .cloned()
+            .map(Self::new)
+    }
+
+    pub fn new(entry: StudyBreak) -> Self {
+        Self {
+            remaining_at_start: seconds_between(now().max(entry.start), entry.end),
+            entry,
+            started: Instant::now(),
+            alerted: false,
+        }
+    }
+
     pub fn remaining(&self) -> f64 {
-        (f64::from(self.minutes) * 60.0 - self.started.elapsed().as_secs_f64()).max(0.0)
+        (self.remaining_at_start - self.started.elapsed().as_secs_f64()).max(0.0)
     }
 }
 

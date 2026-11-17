@@ -1,6 +1,6 @@
 [package]
 name = "study-companion"
-version = "2.2.0"
+version = "2.3.0"
 edition = "2024"
 
 [dependencies]
@@ -19,7 +19,7 @@ tempfile = "3"
 uuid = { version = "1", features = ["serde", "v4", "v5"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging", "Win32_System_Diagnostics_Debug"] }
+windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging", "Win32_Media_Audio"] }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"

@@ -12,7 +12,7 @@ Study Companion runs as a native Windows desktop application. A single applicati
 | SQLite and rusqlite | Local profile storage, transactions, and portable database files. The build bundles SQLite. |
 | Serde, serde_json, and csv | Typed record serialization, compatibility with earlier JSON profiles, and history exports |
 | chrono | Local calendar dates, timestamps, week boundaries, and history totals |
-| rfd, open, and windows-sys | Native file dialogs, opening linked folders and files, and Windows timer alert sounds |
+| rfd, open, and windows-sys | Native file dialogs, opening linked folders and files, and playback of bundled timer alert sounds |
 | winresource and Inno Setup | Windows executable metadata, application icons, installer, shortcuts, and uninstall |
 | C# and WPF | The first Windows implementation, retained as source in `StudyCompanion/` |
 
@@ -21,9 +21,9 @@ Study Companion runs as a native Windows desktop application. A single applicati
 | Path | Responsibility |
 | --- | --- |
 | `src/main.rs` and `src/app.rs` | Open the profile, start the desktop window, route screens, handle file dialogs, and coordinate saves |
-| `src/dashboard.rs` and `src/activity.rs` | Show Today’s Interests, study targets and totals, filtered session history, and the timeline |
+| `src/dashboard.rs` and `src/activity.rs` | Show the daily plan, study totals by subject, and the interactive calendar for study sessions and breaks |
 | `src/workspace.rs` and `src/editors.rs` | Manage pillars, tasks, and linked folders, and edit saved sessions |
-| `src/focus.rs` and `src/timer.rs` | Run stopwatch and countdown sessions, handle pause and resume, and recover checkpoints |
+| `src/focus.rs` and `src/timer.rs` | Run stopwatch, countdown, and break timers, handle pause and resume, and recover checkpoints |
 | `src/settings.rs` and `src/widgets.rs` | Manage preferences and reusable controls, including the six color palettes |
 | `src/model.rs` | Define records and calculate totals across local dates and weeks |
 | `src/storage.rs` and `src/database.rs` | Lock the profile, validate data, persist records, and handle migrations, backups, and exports |
@@ -45,7 +45,7 @@ flowchart LR
 
 On startup, `Store::open` locks the profile directory to prevent two app instances from writing it at the same time. The application loads typed records into memory. When a screen changes a record, the app saves a candidate copy before updating its in-memory state. SQLite groups full-profile writes into a transaction and updates timer checkpoints and individual daily interests with targeted statements.
 
-The database has tables for the profile, pillars, tasks, sessions, and daily interests. The profile stores settings, preferences, and any active checkpoint. Pillars, tasks, and sessions use typed JSON payloads in SQLite rows. Daily interests have a composite key of local date and pillar ID and separate selection and completion fields.
+The database has tables for the profile, pillars, tasks, sessions, breaks, daily interests, and planned study minutes. The profile stores settings, preferences, and any active study checkpoint. Pillars, tasks, sessions, and breaks use typed JSON payloads in SQLite rows. Daily interests and planned minutes are keyed by local date and pillar ID. Older databases gain the new tables on save.
 
 The focus clock measures elapsed time with Rust’s monotonic `Instant`. Saved active intervals also include wall-clock timestamps so Activity can place them on a timeline and calculate totals across midnight. Pausing closes an active interval. Resuming starts a new one. Recovery uses the last checkpoint, so time between an interruption and reopening is excluded from study time.
 

@@ -1,10 +1,11 @@
 use std::path::{Path, PathBuf};
 
-use eframe::egui::{self, RichText, Ui, Vec2};
+use eframe::egui::{self, Button, RichText, Stroke, TextStyle, Ui, Vec2};
 
 use crate::{
     app::{FileAction, Screen, StudyApp},
     editors::{Confirmation, Dialog},
+    icons::{self, Icon},
     model::{self, Id, Pillar, StudyTask, TaskStatus},
     widgets,
 };
@@ -20,80 +21,42 @@ enum WorkspaceAction {
 }
 
 impl StudyApp {
-    pub fn workspace_ui(&mut self, ui: &mut Ui) {
-        widgets::heading(
-            ui,
-            "TASKS & FILES",
-            "Workspace",
-            "Keep your next steps and local files together.",
-        );
-        let mut pillars: Vec<_> = self.data.pillars.iter().filter(|p| !p.archived).collect();
-        pillars.sort_by_key(|p| p.name.to_lowercase());
-        if pillars.is_empty() {
-            self.empty_workspace(ui);
-            return;
-        }
-        if !pillars.iter().any(|p| Some(p.id) == self.workspace_pillar) {
-            self.workspace_pillar = Some(pillars[0].id);
-        }
-        let options: Vec<_> = pillars.iter().map(|p| Some(p.id)).collect();
-        widgets::select(
-            ui,
-            "workspace-pillar",
-            "Workspace pillar",
-            &mut self.workspace_pillar,
-            &options,
-            |id| {
-                id.map_or("Select a pillar", |id| self.data.pillar_name(id))
-                    .into()
-            },
-        );
-        let Some(pillar) = self
-            .workspace_pillar
-            .and_then(|id| self.data.pillar(id))
-            .cloned()
-        else {
-            return;
-        };
-        if widgets::primary(ui, "Add task").clicked() {
-            self.dialog = Some(Dialog::task(pillar.id, None));
-        }
-        ui.add_space(7.0);
-
+    fn subject_resources_ui(&mut self, ui: &mut Ui, pillar: &Pillar) {
+        let folder_action = folder_ui(ui, pillar);
         let mut task_action = None;
-        let mut folder_action = None;
-        widgets::two(
-            ui,
-            |ui| {
-                widgets::card(ui, |ui| {
-                    widgets::overline(ui, "TASK BOARD");
-                    widgets::title(ui, &pillar.name);
+        widgets::card(ui, |ui| {
+            egui::CollapsingHeader::new("Tasks")
+                .id_salt(pillar.id)
+                .show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
-                        ui.selectable_value(&mut self.completed_tasks, false, "Active tasks");
-                        ui.selectable_value(&mut self.completed_tasks, true, "Completed tasks");
+                        if widgets::primary_icon(ui, Icon::Add, "Add task").clicked() {
+                            self.dialog = Some(Dialog::task(pillar.id, None));
+                        }
+                        ui.selectable_value(&mut self.completed_tasks, false, "Active");
+                        ui.selectable_value(&mut self.completed_tasks, true, "Completed");
                     });
                     let mut tasks: Vec<_> = self
                         .data
                         .tasks
                         .iter()
-                        .filter(|t| {
-                            t.pillar_id == pillar.id
-                                && (t.status == TaskStatus::Completed) == self.completed_tasks
+                        .filter(|task| {
+                            task.pillar_id == pillar.id
+                                && (task.status == TaskStatus::Completed) == self.completed_tasks
                         })
                         .collect();
-                    tasks.sort_by_key(|t| {
+                    tasks.sort_by_key(|task| {
                         (
-                            t.due.is_none(),
-                            t.due,
-                            std::cmp::Reverse(t.priority as u8),
-                            t.title.to_lowercase(),
+                            task.due.is_none(),
+                            task.due,
+                            std::cmp::Reverse(task.priority as u8),
+                            task.title.to_lowercase(),
                         )
                     });
                     if tasks.is_empty() {
                         ui.label(if self.completed_tasks {
-                            "Completed tasks will appear here."
+                            "No completed tasks."
                         } else {
-                            "Add a task to give this pillar a clear next step."
+                            "No open tasks."
                         });
                     }
                     for task in tasks {
@@ -102,11 +65,7 @@ impl StudyApp {
                         }
                     }
                 });
-            },
-            |ui| {
-                folder_action = folder_ui(ui, &pillar);
-            },
-        );
+        });
         if let Some(action) = task_action.or(folder_action) {
             match action {
                 WorkspaceAction::Focus(id) => self.focus_pillar(pillar.id, Some(id)),
@@ -146,42 +105,22 @@ impl StudyApp {
         }
     }
 
-    fn empty_workspace(&mut self, ui: &mut Ui) {
-        widgets::card(ui, |ui| {
-            widgets::title(ui, "Start with a pillar");
-            ui.label("Create a pillar to organize its tasks and files.");
-            ui.horizontal_wrapped(|ui| {
-                if widgets::primary(ui, "Add pillar").clicked() {
-                    self.dialog = Some(Dialog::pillar(
-                        None,
-                        Screen::Workspace,
-                        self.data.pillars.len(),
-                    ));
-                }
-                if ui.button("Open Roadmap").clicked() {
-                    self.go(Screen::Roadmap);
-                }
-            });
-        });
-    }
-
     pub fn roadmap_ui(&mut self, ui: &mut Ui) {
         widgets::heading(
             ui,
-            "LEARNING PILLARS",
-            "Roadmap",
-            "Manage the subjects you want to learn and see your study time.",
+            "Subjects",
+            "Organize your classes, projects, and topics.",
         );
         ui.horizontal_wrapped(|ui| {
-            if widgets::primary(ui, "Add pillar").clicked() {
+            if widgets::primary_icon(ui, Icon::Add, "Add subject").clicked() {
                 self.dialog = Some(Dialog::pillar(
                     None,
                     Screen::Roadmap,
                     self.data.pillars.len(),
                 ));
             }
-            ui.selectable_value(&mut self.archived_pillars, false, "Active pillars");
-            ui.selectable_value(&mut self.archived_pillars, true, "Archived pillars");
+            ui.selectable_value(&mut self.archived_pillars, false, "Active subjects");
+            ui.selectable_value(&mut self.archived_pillars, true, "Archived subjects");
         });
         ui.add_space(6.0);
         let mut pillars: Vec<_> = self
@@ -193,66 +132,77 @@ impl StudyApp {
         pillars.sort_by_key(|p| p.name.to_lowercase());
         if pillars.is_empty() {
             widgets::card(ui, |ui| {
-                widgets::title(
-                    ui,
-                    if self.archived_pillars {
-                        "No archived pillars"
-                    } else {
-                        "Your subjects start here"
-                    },
-                );
-                ui.label(if self.archived_pillars {
-                    "Archived subjects can be restored from this view."
+                if self.archived_pillars {
+                    widgets::title(ui, "No archived subjects");
                 } else {
-                    "Add a pillar to organize study time by subject."
-                });
+                    widgets::title(ui, "Your subjects start here");
+                    ui.label("Add a subject to organize study time by subject.");
+                }
             });
             return;
         }
-        if !pillars.iter().any(|p| Some(p.id) == self.roadmap_pillar) {
-            self.roadmap_pillar = Some(pillars[0].id);
+        widgets::search_field(ui, "Find a subject", &mut self.subject_search);
+        let query = self.subject_search.trim().to_lowercase();
+        let shown: Vec<_> = pillars
+            .into_iter()
+            .filter(|pillar| {
+                pillar.name.to_lowercase().contains(&query)
+                    || pillar.description.to_lowercase().contains(&query)
+            })
+            .collect();
+        if shown.is_empty() {
+            ui.label("No subjects match your search.");
+            if icons::only(ui, Icon::Close, "Clear search").clicked() {
+                self.subject_search.clear();
+            }
+            return;
         }
-        widgets::card(ui, |ui| {
-            widgets::overline(
-                ui,
-                if self.archived_pillars {
-                    "ARCHIVED PILLARS"
-                } else {
-                    "ACTIVE PILLARS"
-                },
-            );
-            for pillar in pillars {
-                let seconds = self
-                    .data
-                    .sessions
-                    .iter()
-                    .filter(|s| s.pillar_id == pillar.id)
-                    .map(|s| s.seconds())
-                    .sum();
-                ui.push_id(pillar.id, |ui| {
-                    ui.horizontal_wrapped(|ui| {
-                        let (dot, _) =
-                            ui.allocate_exact_size(Vec2::splat(11.0), egui::Sense::hover());
-                        ui.painter().circle_filled(
-                            dot.center(),
-                            4.5,
-                            widgets::pillar_color(pillar),
-                        );
-                        ui.selectable_value(
-                            &mut self.roadmap_pillar,
-                            Some(pillar.id),
-                            &pillar.name,
-                        );
-                        ui.label(
-                            RichText::new(format!("{} studied", model::duration(seconds)))
-                                .small()
-                                .weak(),
-                        );
-                    })
-                });
+        if !shown.iter().any(|p| Some(p.id) == self.roadmap_pillar) {
+            self.roadmap_pillar = Some(shown[0].id);
+        }
+        let totals: std::collections::HashMap<_, _> = self
+            .data
+            .subject_totals(None)
+            .into_iter()
+            .map(|(pillar, seconds)| (pillar.id, seconds))
+            .collect();
+        let ids: Vec<_> = shown.into_iter().map(|pillar| pillar.id).collect();
+        widgets::adaptive_panels(ui, 1000.0, 0.56, |ui, left| {
+            if left {
+                self.subject_tiles(ui, &ids, &totals);
+            } else {
+                self.selected_subject(ui);
             }
         });
-        ui.add_space(6.0);
+    }
+
+    fn subject_tiles(
+        &mut self,
+        ui: &mut Ui,
+        subjects: &[Id],
+        totals: &std::collections::HashMap<Id, f64>,
+    ) {
+        let columns = ((ui.available_width() + 10.0) / 246.0)
+            .floor()
+            .clamp(1.0, subjects.len().clamp(1, 3) as f32) as usize;
+        for row in subjects.chunks(columns) {
+            ui.columns(columns, |cells| {
+                for (cell, id) in cells.iter_mut().zip(row) {
+                    let Some(pillar) = self.data.pillar(*id) else {
+                        continue;
+                    };
+                    let selected = Some(pillar.id) == self.roadmap_pillar;
+                    let total = totals.get(&pillar.id).copied().unwrap_or(0.0);
+                    if subject_tile(cell, pillar, selected, total) {
+                        self.roadmap_pillar = Some(pillar.id);
+                        self.completed_tasks = false;
+                    }
+                }
+            });
+        }
+    }
+
+    fn selected_subject(&mut self, ui: &mut Ui) {
         let Some(pillar) = self
             .roadmap_pillar
             .and_then(|id| self.data.pillar(id))
@@ -261,25 +211,20 @@ impl StudyApp {
             return;
         };
         self.pillar_details_ui(ui, &pillar);
+        if !pillar.archived {
+            self.subject_resources_ui(ui, &pillar);
+        }
     }
 
     fn pillar_details_ui(&mut self, ui: &mut Ui, pillar: &Pillar) {
         widgets::card(ui, |ui| {
-            widgets::overline(
-                ui,
-                if pillar.archived {
-                    "ARCHIVED PILLAR"
-                } else {
-                    "LEARNING PILLAR"
-                },
-            );
             widgets::title(ui, &pillar.name);
             if !pillar.description.is_empty() {
                 ui.label(&pillar.description);
             }
             ui.horizontal_wrapped(|ui| {
                 if pillar.archived {
-                    if widgets::primary(ui, "Restore pillar").clicked()
+                    if widgets::primary_icon(ui, Icon::Restore, "Restore subject").clicked()
                         && self.commit(|data| {
                             if let Some(item) = data.pillars.iter_mut().find(|p| p.id == pillar.id)
                             {
@@ -288,17 +233,20 @@ impl StudyApp {
                         })
                     {
                         self.archived_pillars = false;
-                        self.notice("Pillar restored.");
+                        self.notice("Subject restored.");
                     }
                 } else {
-                    if widgets::primary(ui, "Edit pillar").clicked() {
+                    if widgets::primary_icon(ui, Icon::Play, "Study this subject").clicked() {
+                        self.focus_pillar(pillar.id, None);
+                    }
+                    if icons::only(ui, Icon::Edit, "Edit subject").clicked() {
                         self.dialog = Some(Dialog::pillar(
                             Some(pillar.clone()),
                             Screen::Roadmap,
                             self.data.pillars.len(),
                         ));
                     }
-                    if ui.button("Archive pillar").clicked() {
+                    if icons::action(ui, Icon::Archive, "Archive subject").clicked() {
                         if self
                             .data
                             .pending
@@ -306,7 +254,7 @@ impl StudyApp {
                             .is_some_and(|p| p.session.pillar_id == pillar.id)
                         {
                             self.error(
-                                "Finish or discard this pillar’s focus session before archiving.",
+                                "Finish or discard this subject’s focus session before archiving.",
                             );
                         } else {
                             self.dialog = Some(Dialog::confirm(Confirmation::Archive(pillar.id)));
@@ -316,6 +264,70 @@ impl StudyApp {
             });
         });
     }
+}
+
+fn subject_tile(ui: &mut Ui, pillar: &Pillar, selected: bool, total: f64) -> bool {
+    ui.push_id(pillar.id, |ui| {
+        let mut text = egui::text::LayoutJob::default();
+        let mut title = TextStyle::Heading.resolve(ui.style());
+        title.size = 17.0;
+        text.append(
+            &pillar.name,
+            0.0,
+            egui::TextFormat::simple(title, ui.visuals().text_color()),
+        );
+        let detail = format!(
+            "\n{} studied{}",
+            model::duration(total),
+            if pillar.folder.is_empty() {
+                ""
+            } else {
+                " · Folder linked"
+            },
+        );
+        text.append(
+            &detail,
+            0.0,
+            egui::TextFormat::simple(
+                TextStyle::Small.resolve(ui.style()),
+                ui.visuals().weak_text_color(),
+            ),
+        );
+        let border = if selected {
+            ui.visuals().hyperlink_color
+        } else {
+            ui.visuals().window_stroke.color
+        };
+        let response = ui
+            .scope(|ui| {
+                let surface = ui.visuals().window_fill;
+                let window_stroke = ui.visuals().window_stroke;
+                let visuals = &mut ui.visuals_mut().widgets;
+                visuals.inactive.weak_bg_fill = surface;
+                visuals.inactive.bg_stroke = if selected {
+                    Stroke::new(2.0_f32, border)
+                } else {
+                    window_stroke
+                };
+                ui.add(
+                    Button::new(text)
+                        .right_text("")
+                        .min_size(Vec2::new(ui.available_width(), 80.0))
+                        .corner_radius(widgets::CARD_RADIUS)
+                        .wrap(),
+                )
+            })
+            .inner
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let marker = egui::Rect::from_center_size(
+            response.rect.left_center() + Vec2::new(5.0, 0.0),
+            Vec2::new(3.0, 28.0),
+        );
+        ui.painter()
+            .rect_filled(marker, 2, widgets::pillar_color(pillar));
+        response.clicked()
+    })
+    .inner
 }
 
 fn task_ui(ui: &mut Ui, task: &StudyTask) -> Option<WorkspaceAction> {
@@ -346,21 +358,21 @@ fn task_ui(ui: &mut Ui, task: &StudyTask) -> Option<WorkspaceAction> {
         let mut action = None;
         ui.horizontal_wrapped(|ui| {
             if task.status == TaskStatus::Completed {
-                if ui.button("Reopen").clicked() {
+                if icons::only(ui, Icon::Undo, "Reopen").clicked() {
                     action = Some(WorkspaceAction::Status(task.id, TaskStatus::ToDo));
                 }
             } else {
-                if widgets::primary(ui, "Focus on task").clicked() {
+                if icons::action(ui, Icon::Play, "Study this task").clicked() {
                     action = Some(WorkspaceAction::Focus(task.id));
                 }
-                if ui.button("Complete").clicked() {
+                if icons::only(ui, Icon::Done, "Mark done").clicked() {
                     action = Some(WorkspaceAction::Status(task.id, TaskStatus::Completed));
                 }
             }
-            if ui.button("Edit task").clicked() {
+            if icons::only(ui, Icon::Edit, "Edit task").clicked() {
                 action = Some(WorkspaceAction::Edit(task.id));
             }
-            if ui.button("Remove task").clicked() {
+            if icons::only(ui, Icon::Delete, "Remove task").clicked() {
                 action = Some(WorkspaceAction::Remove(task.id));
             }
         });
@@ -371,7 +383,6 @@ fn task_ui(ui: &mut Ui, task: &StudyTask) -> Option<WorkspaceAction> {
 
 fn folder_ui(ui: &mut Ui, pillar: &Pillar) -> Option<WorkspaceAction> {
     widgets::card(ui, |ui| {
-        widgets::overline(ui, "LOCAL FILES");
         widgets::title(ui, "Linked folder");
         let linked = !pillar.folder.is_empty();
         let exists = linked && Path::new(&pillar.folder).is_dir();
@@ -383,7 +394,7 @@ fn folder_ui(ui: &mut Ui, pillar: &Pillar) -> Option<WorkspaceAction> {
                 "Folder unavailable · Relink to continue"
             });
         } else {
-            ui.label("Link an existing folder for this pillar’s study files.");
+            ui.label("Link the folder where you keep this subject’s files.");
         }
         let mut action = None;
         ui.horizontal_wrapped(|ui| {
@@ -392,14 +403,14 @@ fn folder_ui(ui: &mut Ui, pillar: &Pillar) -> Option<WorkspaceAction> {
             } else {
                 "Link folder"
             };
-            if ui.button(label).clicked() {
+            if icons::action(ui, Icon::LinkFolder, label).clicked() {
                 action = Some(WorkspaceAction::Link);
             }
             if exists {
-                if ui.button("Open folder").clicked() {
+                if icons::action(ui, Icon::Folder, "Open folder").clicked() {
                     action = Some(WorkspaceAction::Folder);
                 }
-                if ui.button("Open a file").clicked() {
+                if icons::action(ui, Icon::File, "Open a file").clicked() {
                     action = Some(WorkspaceAction::File);
                 }
             }

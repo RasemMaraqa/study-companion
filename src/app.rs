@@ -1,17 +1,17 @@
 use std::{
+    collections::HashSet,
     path::PathBuf,
     sync::mpsc::{self, Receiver, TryRecvError},
     time::{Duration, Instant},
 };
 
 use chrono::NaiveDate;
-use eframe::egui::{
-    self, Align, Button, Frame, Key, Layout, Margin, Modifiers, RichText, Ui, Vec2,
-};
+use eframe::egui::{self, Button, Frame, Key, Margin, Modifiers, RichText, Stroke, Ui, Vec2};
 
 use crate::{
     editors::{Confirmation, Dialog},
-    focus::FocusDraft,
+    focus::{FocusDraft, WIDE_FOCUS_WIDTH},
+    icons::Icon,
     model::{self, AlertSound, DailyInterest, Data, HomePage, Id, Pending, Session},
     settings::SettingsDraft,
     storage::Store,
@@ -23,7 +23,6 @@ use crate::{
 pub enum Screen {
     Dashboard,
     Activity,
-    Workspace,
     Roadmap,
     Settings,
     Focus,
@@ -31,21 +30,30 @@ pub enum Screen {
 
 impl Screen {
     const NAV: [(Self, Key, &'static str); 5] = [
-        (Self::Dashboard, Key::Num1, "Dashboard"),
-        (Self::Activity, Key::Num2, "Activity"),
-        (Self::Workspace, Key::Num3, "Workspace"),
-        (Self::Roadmap, Key::Num4, "Roadmap"),
-        (Self::Settings, Key::Num5, "Settings"),
+        (Self::Dashboard, Key::Num1, "Ctrl+1"),
+        (Self::Focus, Key::F, "Ctrl+F"),
+        (Self::Roadmap, Key::Num4, "Ctrl+4"),
+        (Self::Activity, Key::Num2, "Ctrl+2"),
+        (Self::Settings, Key::Num5, "Ctrl+5"),
     ];
+
+    fn icon(self) -> Icon {
+        match self {
+            Self::Dashboard => Icon::Calendar,
+            Self::Focus => Icon::Timer,
+            Self::Roadmap => Icon::Book,
+            Self::Activity => Icon::History,
+            Self::Settings => Icon::Settings,
+        }
+    }
 
     fn label(self) -> &'static str {
         match self {
-            Self::Dashboard => "Dashboard",
-            Self::Activity => "Activity",
-            Self::Workspace => "Workspace",
-            Self::Roadmap => "Roadmap",
+            Self::Dashboard => "Today",
+            Self::Activity => "Study history",
+            Self::Roadmap => "Subjects",
             Self::Settings => "Settings",
-            Self::Focus => "Focus timer",
+            Self::Focus => "Focus",
         }
     }
 }
@@ -55,8 +63,7 @@ impl From<HomePage> for Screen {
         match page {
             HomePage::Dashboard => Self::Dashboard,
             HomePage::Activity => Self::Activity,
-            HomePage::Workspace => Self::Workspace,
-            HomePage::Roadmap => Self::Roadmap,
+            HomePage::Workspace | HomePage::Roadmap => Self::Roadmap,
         }
     }
 }
@@ -82,17 +89,23 @@ pub struct StudyApp {
     pub data: Data,
     pub screen: Screen,
     pub dialog: Option<Dialog>,
-    pub workspace_pillar: Option<Id>,
     pub roadmap_pillar: Option<Id>,
+    pub subject_search: String,
     pub completed_tasks: bool,
     pub archived_pillars: bool,
     pub activity_day: NaiveDate,
-    pub activity_filter: Option<Id>,
+    pub activity_filter: HashSet<Id>,
+    pub activity_totals: bool,
     pub activity_search: String,
     pub focus: FocusDraft,
+    pub focus_only: bool,
+    pub floating_timer: bool,
+    pub floating_timer_position: Option<egui::Pos2>,
+    pub break_selected: bool,
     pub clock: Option<FocusClock>,
     pub rest: Option<BreakClock>,
     pub finish_message: Option<String>,
+    pub break_minutes: u16,
     pub settings: SettingsDraft,
     file_picker: rfd::FileDialog,
     file_job: Option<FileJob>,
@@ -102,28 +115,40 @@ pub struct StudyApp {
 
 impl StudyApp {
     pub fn new(ctx: &egui::Context, store: Store, data: Data, migrated: bool) -> Self {
+        widgets::set_typefaces(ctx);
         widgets::appearance(ctx, &data.preferences);
-        let screen = if data.pending.is_some() {
+        let rest = if data.pending.is_none() {
+            BreakClock::recover(&data.breaks)
+        } else {
+            None
+        };
+        let screen = if data.pending.is_some() || rest.is_some() {
             Screen::Focus
         } else {
             data.preferences.home_page.into()
         };
         let mut app = Self {
             focus: FocusDraft::new(&data),
+            focus_only: false,
+            floating_timer: false,
+            floating_timer_position: None,
+            break_selected: false,
             settings: SettingsDraft::from(&data),
             store,
+            break_minutes: data.settings.break_minutes,
             data,
             screen,
             dialog: None,
-            workspace_pillar: None,
             roadmap_pillar: None,
+            subject_search: String::new(),
             completed_tasks: false,
             archived_pillars: false,
             activity_day: model::today(),
-            activity_filter: None,
+            activity_filter: HashSet::new(),
+            activity_totals: false,
             activity_search: String::new(),
             clock: None,
-            rest: None,
+            rest,
             finish_message: None,
             file_picker: rfd::FileDialog::new(),
             file_job: None,
@@ -138,6 +163,9 @@ impl StudyApp {
 
     pub fn go(&mut self, screen: Screen) {
         self.screen = screen;
+        if screen != Screen::Focus {
+            self.focus_only = false;
+        }
     }
 
     pub fn notice(&mut self, message: impl Into<String>) {
@@ -184,11 +212,12 @@ impl StudyApp {
         }
     }
 
-    pub fn set_interest(&mut self, day: NaiveDate, pillar: Id, interest: DailyInterest) {
-        let interest = (interest.selected || interest.done).then_some(interest);
+    pub fn set_interest(&mut self, day: NaiveDate, pillar: Id, interest: DailyInterest) -> bool {
+        let interest = (interest.selected || interest.done || interest.planned_minutes > 0)
+            .then_some(interest);
         if let Err(error) = self.store.set_interest(day, pillar, interest) {
-            self.error(format!("Could not save today’s interests. {error}"));
-            return;
+            self.error(format!("Could not save today’s study plan. {error}"));
+            return false;
         }
         if let Some(interest) = interest {
             self.data
@@ -202,6 +231,7 @@ impl StudyApp {
                 self.data.daily_interests.remove(&day);
             }
         }
+        true
     }
 
     pub fn save_session(&mut self, session: Session) {
@@ -223,7 +253,9 @@ impl StudyApp {
             self.focus.intention.clear();
             self.activity_day = model::today();
             if self.data.preferences.offer_break {
+                self.break_minutes = self.data.settings.break_minutes;
                 self.finish_message = Some(result);
+                self.break_selected = true;
             } else {
                 self.notice(result);
             }
@@ -390,20 +422,26 @@ impl StudyApp {
             return false;
         }
         self.clock = None;
-        self.rest = None;
+        self.rest = if self.data.pending.is_none() {
+            BreakClock::recover(&self.data.breaks)
+        } else {
+            None
+        };
         self.finish_message = None;
+        self.break_selected = false;
         self.checkpoint_failed = false;
-        self.workspace_pillar = None;
         self.roadmap_pillar = None;
+        self.subject_search.clear();
         self.completed_tasks = false;
         self.archived_pillars = false;
-        self.activity_filter = None;
+        self.activity_filter.clear();
+        self.activity_totals = false;
         self.activity_search.clear();
         self.activity_day = model::today();
         self.settings = SettingsDraft::from(&self.data);
         self.focus = FocusDraft::new(&self.data);
         widgets::appearance(ctx, &self.data.preferences);
-        self.go(if self.data.pending.is_some() {
+        self.go(if self.data.pending.is_some() || self.rest.is_some() {
             Screen::Focus
         } else {
             Screen::Dashboard
@@ -416,110 +454,119 @@ impl StudyApp {
         let width = ui.available_width();
         let fill = widgets::accent(ui);
         let colors = self.data.preferences.palette.colors();
+        let dark = ui.visuals().dark_mode;
+        let rail = colors.navigation_surface(dark);
+        let selected = colors.navigation_active(dark);
+        let ink = if dark { NAV_TEXT } else { colors.rail };
+        let muted = if dark {
+            colors.on_dark
+        } else {
+            ui.visuals().weak_text_color()
+        };
         ui.horizontal(|ui| {
             let (mark, _) = ui.allocate_exact_size(Vec2::splat(38.0), egui::Sense::hover());
             ui.painter().rect_filled(mark, 13_u8, fill);
-            let center = mark.center();
-            let ink = widgets::contrast(fill);
-            for side in [-1.0, 1.0] {
-                let points = vec![
-                    center + Vec2::new(0.0, -6.0),
-                    center + Vec2::new(8.0 * side, -8.0),
-                    center + Vec2::new(8.0 * side, 5.0),
-                    center + Vec2::new(0.0, 7.0),
-                ];
-                ui.painter().add(egui::Shape::closed_line(
-                    points,
-                    egui::Stroke::new(1.6_f32, ink),
-                ));
-            }
+            Icon::Book.paint(ui, mark.center(), 23.0, widgets::contrast(fill));
             ui.vertical(|ui| {
-                ui.label(RichText::new("Study").color(NAV_TEXT).size(20.0).strong());
-                ui.label(RichText::new("Companion").color(colors.on_dark).small());
+                ui.label(RichText::new("Study").heading().size(20.0).color(ink));
+                ui.label(RichText::new("Companion").color(muted).small());
             });
         });
-        ui.add_space(24.0);
-        ui.label(
-            RichText::new("LEARNING SPACE")
-                .color(colors.on_dark)
-                .size(10.0)
-                .strong(),
-        );
-        for (index, (screen, _, label)) in Screen::NAV.into_iter().enumerate() {
+        ui.add_space(26.0);
+        for (screen, _, shortcut) in Screen::NAV {
+            if screen == Screen::Settings {
+                ui.add_space(14.0);
+            }
             let active = self.screen == screen;
-            let fill = if active { colors.active } else { colors.rail };
-            let text = if active {
-                RichText::new(label).color(NAV_TEXT).strong()
-            } else {
-                RichText::new(label).color(NAV_TEXT)
-            };
+            let mut label = RichText::new(screen.label()).color(ink);
+            if active {
+                label = label.strong();
+            }
+            let icon_id = ui.id().with(("navigation-icon", screen as u8));
             let response = ui
-                .add(
-                    Button::new(text)
-                        .fill(fill)
-                        .corner_radius(CONTROL_RADIUS)
-                        .min_size(Vec2::new(width, 35.0)),
-                )
-                .on_hover_text(format!("Ctrl+{}", index + 1));
+                .scope(|ui| {
+                    let visuals = &mut ui.visuals_mut().widgets;
+                    visuals.inactive.weak_bg_fill = if active { selected } else { rail };
+                    visuals.inactive.bg_stroke = Stroke::NONE;
+                    visuals.hovered.weak_bg_fill = selected;
+                    visuals.hovered.bg_stroke = Stroke::NONE;
+                    visuals.active.weak_bg_fill = selected;
+                    visuals.active.bg_stroke = Stroke::new(2.0_f32, ink);
+                    let button =
+                        Button::new((egui::Atom::custom(icon_id, Vec2::splat(17.0)), label))
+                            .right_text("")
+                            .corner_radius(CONTROL_RADIUS)
+                            .min_size(Vec2::new(width, 42.0))
+                            .atom_ui(ui);
+                    if let Some(rect) = button.rect(icon_id) {
+                        screen
+                            .icon()
+                            .draw(ui, rect, if active { ink } else { muted });
+                    }
+                    button.response
+                })
+                .inner
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(shortcut);
+            if active {
+                let marker = egui::Rect::from_center_size(
+                    response.rect.left_center() + Vec2::new(3.0, 0.0),
+                    Vec2::new(3.0, 19.0),
+                );
+                ui.painter().rect_filled(marker, 2, ink);
+            }
             if response.clicked() {
                 self.go(screen);
             }
         }
-        ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-            let (button, status) = if let Some(clock) = &self.clock {
-                (
-                    "Return to focus",
-                    format!(
-                        "{} · {}",
-                        if clock.running() {
-                            "Studying"
-                        } else {
-                            "Paused"
-                        },
-                        model::clock(clock.seconds())
-                    ),
-                )
-            } else if let Some(rest) = &self.rest {
-                (
-                    "Return to break",
-                    format!("Break · {}", model::clock(rest.remaining().ceil())),
-                )
-            } else if self.data.pending.is_some() {
-                ("Recover focus", "Saved session available".into())
+        let timer_status = if let Some(clock) = &self.clock {
+            Some(format!(
+                "{} · {}",
+                if clock.running() {
+                    "Studying"
+                } else {
+                    "Paused"
+                },
+                model::clock(clock.seconds())
+            ))
+        } else if let Some(rest) = &self.rest {
+            Some(if rest.remaining() > 0.0 {
+                format!("Break · {}", model::clock(rest.remaining().ceil()))
             } else {
-                ("Focus timer", "Offline workspace".into())
-            };
-            ui.label(RichText::new(status).color(colors.on_dark).small());
-            if ui
-                .add(
-                    Button::new(
-                        RichText::new(button)
-                            .color(widgets::contrast(fill))
-                            .strong(),
-                    )
-                    .fill(fill)
-                    .corner_radius(CONTROL_RADIUS)
-                    .min_size(Vec2::new(width, 38.0)),
-                )
-                .on_hover_text("Ctrl+F")
-                .clicked()
-            {
-                self.go(Screen::Focus);
+                "Break complete".into()
+            })
+        } else if self.data.pending.is_some() {
+            Some("Session to recover".into())
+        } else {
+            None
+        };
+        if let Some(status) = timer_status {
+            ui.add_space(16.0);
+            ui.horizontal(|ui| {
+                ui.add_space(12.0);
+                ui.label(RichText::new(status).color(muted).small());
+            });
+            if self.screen != Screen::Focus {
+                self.floating_timer_button(ui);
             }
-        });
+        }
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
         if self.dialog.is_some() || self.file_job.is_some() {
             return;
         }
+        if self.focus_only && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
+        {
+            self.focus_only = false;
+        }
+        if ctx.input_mut(|input| input.consume_key(Modifiers::CTRL, Key::Num3)) {
+            self.go(Screen::Roadmap);
+        }
         for (screen, key, _) in Screen::NAV {
             if ctx.input_mut(|input| input.consume_key(Modifiers::CTRL, key)) {
                 self.go(screen);
             }
-        }
-        if ctx.input_mut(|input| input.consume_key(Modifiers::CTRL, Key::F)) {
-            self.go(Screen::Focus);
         }
     }
 
@@ -527,7 +574,6 @@ impl StudyApp {
         match self.screen {
             Screen::Dashboard => self.dashboard_ui(ui),
             Screen::Activity => self.activity_ui(ui),
-            Screen::Workspace => self.workspace_ui(ui),
             Screen::Roadmap => self.roadmap_ui(ui),
             Screen::Settings => self.settings_ui(ui),
             Screen::Focus => self.focus_ui(ui),
@@ -545,41 +591,38 @@ impl eframe::App for StudyApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.error("The timer checkpoint could not be saved. Check that your local data folder is writable.");
         }
-        let wide = ctx.content_rect().width() >= 900.0;
-        egui::SidePanel::left("navigation")
-            .resizable(false)
-            .exact_width(if wide { 193.0 } else { 147.0 })
-            .frame(
-                Frame::new()
-                    .fill(self.data.preferences.palette.colors().rail)
-                    .inner_margin(Margin::symmetric(14, 19)),
-            )
-            .show(ctx, |ui| {
-                ui.add_enabled_ui(self.file_job.is_none() && self.dialog.is_none(), |ui| {
-                    self.sidebar(ui)
-                });
-            });
-        egui::TopBottomPanel::top("header")
-            .exact_height(46.0)
-            .show(ctx, |ui| {
-                ui.horizontal_centered(|ui| {
-                    ui.add_space(12.0);
-                    ui.label(
-                        RichText::new(format!("Learning space  /  {}", self.screen.label()))
-                            .strong(),
-                    );
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.add_space(12.0);
-                        ui.label(
-                            RichText::new(model::today().format("%a, %d %b %Y").to_string())
-                                .small()
-                                .weak(),
-                        );
+        let window_width = ctx.content_rect().width();
+        let navigation_width = (window_width * 0.164).clamp(166.0, 226.0);
+        let gutter = (window_width * 0.024).clamp(16.0, 42.0) as i8;
+        if !self.focus_only {
+            egui::SidePanel::left("navigation")
+                .resizable(false)
+                .exact_width(navigation_width)
+                .frame(
+                    Frame::new()
+                        .fill(
+                            self.data
+                                .preferences
+                                .palette
+                                .colors()
+                                .navigation_surface(ctx.style().visuals.dark_mode),
+                        )
+                        .inner_margin(Margin::symmetric(14, 19)),
+                )
+                .show(ctx, |ui| {
+                    ui.add_enabled_ui(self.file_job.is_none() && self.dialog.is_none(), |ui| {
+                        egui::ScrollArea::vertical()
+                            .id_salt("sidebar-scroll")
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| self.sidebar(ui));
                     });
                 });
-            });
+        }
         egui::CentralPanel::default()
-            .frame(Frame::central_panel(&ctx.style()).inner_margin(Margin::symmetric(22, 18)))
+            .frame(
+                Frame::central_panel(&ctx.style())
+                    .inner_margin(Margin::symmetric(gutter, gutter.min(28))),
+            )
             .show(ctx, |ui| {
                 if self.file_job.is_some() {
                     ui.label("Waiting for the Windows file picker…");
@@ -589,10 +632,39 @@ impl eframe::App for StudyApp {
                     .id_salt(("page", self.screen.label()))
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        ui.add_enabled_ui(enabled, |ui| self.page(ui));
+                        let available = ui.available_width();
+                        let max_width = match self.screen {
+                            Screen::Focus
+                                if self.focus_only
+                                    || self.rest.is_some()
+                                    || available < WIDE_FOCUS_WIDTH =>
+                            {
+                                760.0
+                            }
+                            Screen::Focus => 1280.0,
+                            Screen::Activity => 1580.0,
+                            Screen::Settings => 1080.0,
+                            _ => 1330.0,
+                        };
+                        let width = available.min(max_width);
+                        let page = |ui: &mut Ui| {
+                            ui.set_width(width);
+                            ui.add_enabled_ui(enabled, |ui| self.page(ui));
+                        };
+                        let inset =
+                            ((available - width) / 2.0 - ui.spacing().item_spacing.x).max(0.0);
+                        if inset >= 1.0 {
+                            ui.horizontal_top(|ui| {
+                                ui.add_space(inset);
+                                ui.vertical(page);
+                            });
+                        } else {
+                            ui.vertical(page);
+                        }
                     });
             });
         self.show_dialog(ctx);
+        self.show_floating_timer(ctx, self.dialog.is_none() && self.file_job.is_none());
         if let Some((message, error, shown)) = &self.toast {
             let timeout = Duration::from_secs(if *error { 10 } else { 4 });
             if shown.elapsed() < timeout {
@@ -631,23 +703,28 @@ impl eframe::App for StudyApp {
     }
 }
 
-pub fn play_alert(sound: AlertSound) {
+pub fn play_alert(sound: AlertSound) -> bool {
     #[cfg(windows)]
     {
-        use windows_sys::Win32::{
-            System::Diagnostics::Debug::MessageBeep,
-            UI::WindowsAndMessaging::{MB_ICONASTERISK, MB_ICONEXCLAMATION, MB_OK},
+        use windows_sys::Win32::Media::Audio::{PlaySoundA, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
+        let wave: &'static [u8] = match sound {
+            AlertSound::Alarm => include_bytes!("../assets/sounds/alarm.wav"),
+            AlertSound::Chime => include_bytes!("../assets/sounds/chime.wav"),
+            AlertSound::Bell => include_bytes!("../assets/sounds/bell.wav"),
         };
-        let tone = match sound {
-            AlertSound::Chime => MB_ICONASTERISK,
-            AlertSound::Bell => MB_ICONEXCLAMATION,
-            AlertSound::System => MB_OK,
-        };
-        // MessageBeep queues the selected Windows sound without borrowing memory.
+        // SND_MEMORY reads a WAV image. The embedded bytes live for the whole process,
+        // so they are still valid after this asynchronous call returns.
         unsafe {
-            MessageBeep(tone);
+            PlaySoundA(
+                wave.as_ptr(),
+                std::ptr::null_mut(),
+                SND_ASYNC | SND_MEMORY | SND_NODEFAULT,
+            ) != 0
         }
     }
     #[cfg(not(windows))]
-    let _ = sound;
+    {
+        let _ = sound;
+        false
+    }
 }

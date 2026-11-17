@@ -6,6 +6,7 @@ mod dashboard;
 mod database;
 mod editors;
 mod focus;
+mod icons;
 mod model;
 mod settings;
 mod storage;

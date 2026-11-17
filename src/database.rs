@@ -16,6 +16,14 @@ use crate::{
 
 const APPLICATION_ID: u32 = 0x53544350;
 const FORMAT_VERSION: u32 = 1;
+const BREAKS_SCHEMA: &str =
+    "CREATE TABLE IF NOT EXISTS study_breaks (id TEXT NOT NULL UNIQUE, record TEXT NOT NULL);";
+const PLAN_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS daily_plan_minutes (
+    local_date TEXT NOT NULL,
+    pillar_id TEXT NOT NULL,
+    minutes INTEGER NOT NULL CHECK (minutes BETWEEN 1 AND 1440),
+    PRIMARY KEY (local_date, pillar_id)
+);";
 const SCHEMA: &str = "
     CREATE TABLE profile (
         id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -103,21 +111,29 @@ pub fn read_live(connection: &Connection) -> Result<Data> {
         pillars: read_records(connection, "SELECT record FROM pillars ORDER BY rowid")?,
         tasks: read_records(connection, "SELECT record FROM tasks ORDER BY rowid")?,
         sessions: read_records(connection, "SELECT record FROM sessions ORDER BY rowid")?,
+        breaks: if has_table(connection, "study_breaks")? {
+            read_records(connection, "SELECT record FROM study_breaks ORDER BY rowid")?
+        } else {
+            Vec::new()
+        },
         daily_interests: Default::default(),
     };
-    let entries = rows(
-        connection,
-        "SELECT local_date, pillar_id, selected, done FROM daily_interests",
-        |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, i64>(2)?,
-                row.get::<_, i64>(3)?,
-            ))
-        },
-    )?;
-    for (day, pillar, selected, done) in entries {
+    let plan_query = if has_table(connection, "daily_plan_minutes")? {
+        "SELECT local_date, pillar_id, selected, done, COALESCE(minutes, 0)
+         FROM daily_interests LEFT JOIN daily_plan_minutes USING (local_date, pillar_id)"
+    } else {
+        "SELECT local_date, pillar_id, selected, done, 0 FROM daily_interests"
+    };
+    let entries = rows(connection, plan_query, |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, i64>(2)?,
+            row.get::<_, i64>(3)?,
+            row.get::<_, u16>(4)?,
+        ))
+    })?;
+    for (day, pillar, selected, done, planned_minutes) in entries {
         if !matches!(selected, 0 | 1) || !matches!(done, 0 | 1) {
             return Err("The database contains an invalid daily interest.".into());
         }
@@ -129,6 +145,7 @@ pub fn read_live(connection: &Connection) -> Result<Data> {
                 DailyInterest {
                     selected: selected == 1,
                     done: done == 1,
+                    planned_minutes,
                 },
             );
     }
@@ -137,6 +154,8 @@ pub fn read_live(connection: &Connection) -> Result<Data> {
 
 pub fn save(connection: &Connection, data: &Data) -> Result<()> {
     let transaction = connection.unchecked_transaction()?;
+    transaction.execute_batch(BREAKS_SCHEMA)?;
+    transaction.execute_batch(PLAN_SCHEMA)?;
     transaction.execute(
         "INSERT INTO profile (id, data_version, settings, preferences, pending) VALUES (1, ?1, ?2, ?3, ?4)
          ON CONFLICT(id) DO UPDATE SET data_version=excluded.data_version, settings=excluded.settings,
@@ -146,7 +165,7 @@ pub fn save(connection: &Connection, data: &Data) -> Result<()> {
             data.pending.as_ref().map(serde_json::to_string).transpose()?,
         ],
     )?;
-    transaction.execute_batch("DELETE FROM daily_interests; DELETE FROM sessions; DELETE FROM tasks; DELETE FROM pillars;")?;
+    transaction.execute_batch("DELETE FROM daily_interests; DELETE FROM daily_plan_minutes; DELETE FROM sessions; DELETE FROM study_breaks; DELETE FROM tasks; DELETE FROM pillars;")?;
     save_records(
         &transaction,
         "INSERT INTO pillars VALUES (?1, ?2)",
@@ -165,9 +184,16 @@ pub fn save(connection: &Connection, data: &Data) -> Result<()> {
         &data.sessions,
         |s| s.id,
     )?;
+    save_records(
+        &transaction,
+        "INSERT INTO study_breaks VALUES (?1, ?2)",
+        &data.breaks,
+        |entry| entry.id,
+    )?;
     {
         let mut insert =
             transaction.prepare("INSERT INTO daily_interests VALUES (?1, ?2, ?3, ?4)")?;
+        let mut plan = transaction.prepare("INSERT INTO daily_plan_minutes VALUES (?1, ?2, ?3)")?;
         for (day, interests) in &data.daily_interests {
             let day = day.to_string();
             for (id, interest) in interests {
@@ -177,6 +203,9 @@ pub fn save(connection: &Connection, data: &Data) -> Result<()> {
                     interest.selected,
                     interest.done
                 ])?;
+                if interest.planned_minutes > 0 {
+                    plan.execute(params![day, id.to_string(), interest.planned_minutes])?;
+                }
             }
         }
     }
@@ -200,18 +229,34 @@ pub fn set_interest(
 ) -> Result<()> {
     let day = day.to_string();
     let pillar = id.to_string();
+    let transaction = connection.unchecked_transaction()?;
+    transaction.execute_batch(PLAN_SCHEMA)?;
     if let Some(interest) = interest {
-        connection.execute(
+        transaction.execute(
             "INSERT INTO daily_interests VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT(local_date, pillar_id) DO UPDATE SET selected=excluded.selected, done=excluded.done",
             params![day, pillar, interest.selected, interest.done],
         )?;
     } else {
-        connection.execute(
+        transaction.execute(
             "DELETE FROM daily_interests WHERE local_date=?1 AND pillar_id=?2",
             params![day, pillar],
         )?;
     }
+    let minutes = interest.map_or(0, |entry| entry.planned_minutes);
+    if minutes > 0 {
+        transaction.execute(
+            "INSERT INTO daily_plan_minutes VALUES (?1, ?2, ?3)
+             ON CONFLICT(local_date, pillar_id) DO UPDATE SET minutes=excluded.minutes",
+            params![day, pillar, minutes],
+        )?;
+    } else {
+        transaction.execute(
+            "DELETE FROM daily_plan_minutes WHERE local_date=?1 AND pillar_id=?2",
+            params![day, pillar],
+        )?;
+    }
+    transaction.commit()?;
     Ok(())
 }
 

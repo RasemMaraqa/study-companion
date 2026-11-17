@@ -2,6 +2,7 @@ use eframe::egui::{self, RichText, Ui};
 
 use crate::{
     app::{FileAction, StudyApp, play_alert},
+    icons::{self, Icon},
     model::{
         self, AlertSound, AtZero, Data, Density, FocusMode, HomePage, Palette, Preferences,
         Settings, Theme, TimeFormat,
@@ -22,14 +23,20 @@ pub struct SettingsDraft {
     timer: Settings,
     preferences: Preferences,
     section: Section,
+    sound_preview_failed: bool,
 }
 
 impl From<&Data> for SettingsDraft {
     fn from(data: &Data) -> Self {
+        let mut preferences = data.preferences.clone();
+        if preferences.home_page == HomePage::Workspace {
+            preferences.home_page = HomePage::Roadmap;
+        }
         Self {
             timer: data.settings.clone(),
-            preferences: data.preferences.clone(),
+            preferences,
             section: Section::Appearance,
+            sound_preview_failed: false,
         }
     }
 }
@@ -38,18 +45,19 @@ impl StudyApp {
     pub fn settings_ui(&mut self, ui: &mut Ui) {
         widgets::heading(
             ui,
-            "PREFERENCES & DATA",
             "Settings",
-            "Make the app and the study week work the way you do.",
+            "Customize how you study and manage your data.",
         );
         ui.horizontal_wrapped(|ui| {
-            for (section, label) in [
-                (Section::Appearance, "Appearance"),
-                (Section::Focus, "Focus & alerts"),
-                (Section::Targets, "Study targets"),
-                (Section::Data, "Backup & export"),
+            for (section, icon, label) in [
+                (Section::Appearance, Icon::Theme, "Appearance"),
+                (Section::Focus, Icon::Timer, "Focus & alerts"),
+                (Section::Targets, Icon::Target, "Study targets"),
+                (Section::Data, Icon::Download, "Backup & export"),
             ] {
-                ui.selectable_value(&mut self.settings.section, section, label);
+                if icons::tab(ui, icon, label, self.settings.section == section).clicked() {
+                    self.settings.section = section;
+                }
             }
         });
         ui.add_space(6.0);
@@ -63,7 +71,7 @@ impl StudyApp {
         if section != Section::Data {
             ui.add_space(9.0);
             ui.horizontal_wrapped(|ui| {
-                if widgets::primary(ui, "Save settings").clicked() {
+                if widgets::primary_icon(ui, Icon::Save, "Save settings").clicked() {
                     let settings = self.settings.timer.clone();
                     let prefs = self.settings.preferences.clone();
                     let refresh_mode = prefs.focus_mode != self.data.preferences.focus_mode;
@@ -82,7 +90,7 @@ impl StudyApp {
                         self.notice("Settings saved.");
                     }
                 }
-                if ui.button("Revert unsaved changes").clicked() {
+                if icons::action(ui, Icon::Undo, "Revert unsaved changes").clicked() {
                     self.settings = SettingsDraft::from(&self.data);
                     self.settings.section = section;
                 }
@@ -93,7 +101,6 @@ impl StudyApp {
     fn appearance_ui(&mut self, ui: &mut Ui) {
         let prefs = &mut self.settings.preferences;
         widgets::card(ui, |ui| {
-            widgets::overline(ui, "LOOK & FEEL");
             widgets::title(ui, "Appearance");
             ui.label(RichText::new("Color theme").strong());
             ui.horizontal_wrapped(|ui| {
@@ -126,14 +133,7 @@ impl StudyApp {
                     if selected {
                         let x = response.rect.right() - 13.0;
                         let y = response.rect.center().y;
-                        ui.painter().add(egui::Shape::line(
-                            vec![
-                                egui::pos2(x - 4.0, y),
-                                egui::pos2(x - 1.0, y + 3.0),
-                                egui::pos2(x + 5.0, y - 3.0),
-                            ],
-                            egui::Stroke::new(1.6_f32, accent),
-                        ));
+                        Icon::Done.paint(ui, egui::pos2(x, y), 14.0, accent);
                     }
                     if response.clicked() && !selected {
                         prefs.palette = palette;
@@ -171,7 +171,7 @@ impl StudyApp {
                 let label = ui.label(RichText::new("Accent color").strong());
                 ui.color_edit_button_srgb(&mut prefs.accent)
                     .labelled_by(label.id);
-                if ui.button("Reset to theme accent").clicked() {
+                if icons::action(ui, Icon::Undo, "Reset to theme accent").clicked() {
                     prefs.accent = prefs.palette.colors().accent;
                 }
             });
@@ -180,12 +180,17 @@ impl StudyApp {
         widgets::card(ui, |ui| {
             widgets::title(ui, "Navigation & time");
             ui.columns(2, |cols| {
+                let home_pages: Vec<_> = HomePage::ALL
+                    .iter()
+                    .copied()
+                    .filter(|page| *page != HomePage::Workspace)
+                    .collect();
                 widgets::select(
                     &mut cols[0],
                     "home",
                     "Startup page",
                     &mut prefs.home_page,
-                    HomePage::ALL,
+                    &home_pages,
                     |v| v.label().into(),
                 );
                 widgets::select(
@@ -205,13 +210,16 @@ impl StudyApp {
                 .weak(),
             );
         });
+        egui::CollapsingHeader::new("Icon credits").show(ui, |ui| {
+            ui.hyperlink_to("Lucide icon library", "https://lucide.dev/");
+            ui.label(RichText::new(icons::LICENSE).small());
+        });
     }
 
     fn timer_settings_ui(&mut self, ui: &mut Ui) {
         let prefs = &mut self.settings.preferences;
         let timer = &mut self.settings.timer;
         widgets::card(ui, |ui| {
-            widgets::overline(ui, "FOCUS ROUTINE");
             widgets::title(ui, "Timer defaults");
             widgets::select(
                 ui,
@@ -223,7 +231,8 @@ impl StudyApp {
             );
             widgets::minutes(ui, "Default countdown", &mut timer.focus_minutes, 1..=1440);
             widgets::minutes(ui, "Default break", &mut timer.break_minutes, 1..=1440);
-            ui.checkbox(
+            widgets::checkbox(
+                ui,
                 &mut prefs.offer_break,
                 "Offer a break after each saved session",
             );
@@ -237,20 +246,31 @@ impl StudyApp {
         ui.add_space(6.0);
         widgets::card(ui, |ui| {
             widgets::title(ui, "Alerts & recovery");
-            ui.checkbox(
+            widgets::checkbox(
+                ui,
                 &mut timer.alerts,
                 "Play an alert when focus or break reaches zero",
             );
+            let previous_sound = prefs.alert_sound;
             widgets::select(
                 ui,
                 "sound",
-                "Alert sound",
+                "Timer sound",
                 &mut prefs.alert_sound,
                 AlertSound::ALL,
                 |v| v.label().into(),
             );
-            if ui.button("Preview sound").clicked() {
-                play_alert(prefs.alert_sound);
+            if prefs.alert_sound != previous_sound {
+                self.settings.sound_preview_failed = false;
+            }
+            if icons::action(ui, Icon::Sound, "Preview sound").clicked() {
+                self.settings.sound_preview_failed = !play_alert(prefs.alert_sound);
+            }
+            if self.settings.sound_preview_failed {
+                ui.colored_label(
+                    ui.visuals().error_fg_color,
+                    "Couldn’t play the preview. Check your audio output and try again.",
+                );
             }
             widgets::select(
                 ui,
@@ -272,7 +292,6 @@ impl StudyApp {
         let timer = &mut self.settings.timer;
         let first = &mut self.settings.preferences.week_start;
         widgets::card(ui, |ui| {
-            widgets::overline(ui, "WEEKLY PLAN");
             widgets::title(ui, "Study targets");
             widgets::select(
                 ui,
@@ -302,7 +321,7 @@ impl StudyApp {
                 timer.weekly_minutes = new_minutes;
                 distribute(timer, *first);
             }
-            if ui.button("Distribute evenly").clicked() {
+            if icons::action(ui, Icon::Target, "Distribute evenly").clicked() {
                 distribute(timer, *first);
             }
             ui.label(RichText::new("Changing the weekly target divides the time across all seven days. Adjust each day before saving.").weak());
@@ -329,27 +348,26 @@ impl StudyApp {
 
     fn data_ui(&mut self, ui: &mut Ui) {
         widgets::card(ui, |ui| {
-            widgets::overline(ui, "OFFLINE STORAGE");
             widgets::title(ui, "Backup & export");
-            ui.label("A database export includes pillars, tasks, study history, daily interests, preferences, and any focus checkpoint. Linked files stay in their original folders.");
+            ui.label("A database export includes subjects, tasks, study history, breaks, study plans, preferences, and any focus checkpoint. Linked files stay in their original folders.");
             ui.horizontal_wrapped(|ui| {
-                if widgets::primary(ui, "Export database").clicked() {
+                if widgets::primary_icon(ui, Icon::Download, "Export database").clicked() {
                     self.file(FileAction::ExportDatabase, ui.ctx());
                 }
-                if ui.button("Import database").clicked() {
+                if icons::action(ui, Icon::Upload, "Import database").clicked() {
                     self.file(FileAction::ImportDatabase, ui.ctx());
                 }
             });
             ui.separator();
             ui.label("JSON backups and CSV history");
             ui.horizontal_wrapped(|ui| {
-                if ui.button("Create full backup").clicked() {
+                if icons::action(ui, Icon::Download, "Create full backup").clicked() {
                     self.file(FileAction::Backup, ui.ctx());
                 }
-                if ui.button("Restore backup").clicked() {
+                if icons::action(ui, Icon::Restore, "Restore backup").clicked() {
                     self.file(FileAction::Restore, ui.ctx());
                 }
-                if ui.button("Export history CSV").clicked() {
+                if icons::action(ui, Icon::Download, "Export history CSV").clicked() {
                     self.file(FileAction::Export, ui.ctx());
                 }
             });

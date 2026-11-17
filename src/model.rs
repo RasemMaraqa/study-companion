@@ -22,14 +22,33 @@ macro_rules! choices {
 
 choices!(Priority, Normal; Low => "Low", Normal => "Normal", High => "High");
 choices!(TaskStatus, ToDo; ToDo => "To do", InProgress => "In progress", Completed => "Completed");
-choices!(FocusMode, Stopwatch; Stopwatch => "Stopwatch", Countdown => "Countdown", DailyTarget => "Daily Target");
+choices!(FocusMode, Stopwatch; Stopwatch => "Count up", Countdown => "Count down", DailyTarget => "Today’s goal");
 choices!(Theme, System; System => "System", Light => "Light", Dark => "Dark");
 choices!(Palette, Forest; Forest => "Forest", Ocean => "Ocean", Plum => "Plum", Rose => "Rose", Amber => "Amber", Slate => "Slate");
 choices!(Density, Comfortable; Comfortable => "Comfortable", Compact => "Compact");
 choices!(TimeFormat, Hours24; Hours24 => "24-hour", Hours12 => "12-hour");
-choices!(AlertSound, Chime; Chime => "Chime", Bell => "Bell", System => "System tone");
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AlertSound {
+    #[default]
+    #[serde(rename = "System", alias = "Alarm")]
+    Alarm,
+    Chime,
+    Bell,
+}
+
+impl AlertSound {
+    pub const ALL: &'static [Self] = &[Self::Alarm, Self::Chime, Self::Bell];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Alarm => "Pulse alarm",
+            Self::Chime => "Soft chime",
+            Self::Bell => "Double bell",
+        }
+    }
+}
 choices!(AtZero, Ask; Ask => "Show finish and keep studying", Pause => "Pause and show choices", CountUp => "Keep studying and count up");
-choices!(HomePage, Dashboard; Dashboard => "Dashboard", Activity => "Activity", Workspace => "Workspace", Roadmap => "Roadmap");
+choices!(HomePage, Dashboard; Dashboard => "Today", Activity => "Study history", Workspace => "Tasks", Roadmap => "Subjects");
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -90,7 +109,7 @@ impl Default for Preferences {
             home_page: HomePage::Dashboard,
             focus_mode: FocusMode::Stopwatch,
             presets: [15, 25, 50],
-            alert_sound: AlertSound::Chime,
+            alert_sound: AlertSound::default(),
             at_zero: AtZero::Ask,
             offer_break: true,
             checkpoint_seconds: 5,
@@ -172,10 +191,19 @@ pub struct Pending {
     pub continuing: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StudyBreak {
+    pub id: Id,
+    pub start: Timestamp,
+    pub end: Timestamp,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DailyInterest {
     pub selected: bool,
     pub done: bool,
+    #[serde(default)]
+    pub planned_minutes: u16,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -185,6 +213,8 @@ pub struct Data {
     pub pillars: Vec<Pillar>,
     pub tasks: Vec<StudyTask>,
     pub sessions: Vec<Session>,
+    #[serde(default)]
+    pub breaks: Vec<StudyBreak>,
     pub settings: Settings,
     pub pending: Option<Pending>,
     #[serde(default)]
@@ -200,6 +230,7 @@ impl Default for Data {
             pillars: vec![],
             tasks: vec![],
             sessions: vec![],
+            breaks: vec![],
             settings: Settings::default(),
             pending: None,
             preferences: Preferences::default(),
@@ -215,7 +246,7 @@ impl Data {
 
     pub fn pillar_name(&self, id: Id) -> &str {
         self.pillar(id)
-            .map_or("Unknown pillar", |pillar| pillar.name.as_str())
+            .map_or("Unknown subject", |pillar| pillar.name.as_str())
     }
 
     pub fn task_name<'a>(&'a self, session: &'a Session) -> &'a str {
@@ -235,6 +266,26 @@ impl Data {
     pub fn day_total(&self, day: NaiveDate) -> f64 {
         let (start, end) = day_range(day);
         self.total(start, end)
+    }
+
+    pub fn subject_totals(&self, range: Option<(Timestamp, Timestamp)>) -> Vec<(&Pillar, f64)> {
+        let mut totals = std::collections::HashMap::<Id, f64>::new();
+        for session in &self.sessions {
+            let seconds = range.map_or_else(
+                || session.seconds(),
+                |(start, end)| session.between(start, end),
+            );
+            if seconds > 0.0 {
+                *totals.entry(session.pillar_id).or_default() += seconds;
+            }
+        }
+        let mut totals: Vec<_> = self
+            .pillars
+            .iter()
+            .filter_map(|pillar| totals.get(&pillar.id).map(|&seconds| (pillar, seconds)))
+            .collect();
+        totals.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.name.cmp(&b.0.name)));
+        totals
     }
 
     pub fn daily_remaining(&self) -> u16 {

@@ -237,9 +237,21 @@ fn validate(data: &Data) -> Result<()> {
     }
     if data.daily_interests.iter().any(|(day, interests)| {
         !(1900..=9998).contains(&day.year())
-            || interests.keys().any(|&id| data.pillar(id).is_none())
+            || interests
+                .iter()
+                .any(|(&id, entry)| data.pillar(id).is_none() || entry.planned_minutes > 1440)
     }) {
         return Err("The file contains an invalid daily interest.".into());
+    }
+    if !unique(data.breaks.iter().map(|entry| entry.id))
+        || data.breaks.iter().any(|entry| {
+            entry.start.year() < 1900
+                || entry.end.year() > 9998
+                || entry.end <= entry.start
+                || entry.end - entry.start > chrono::Duration::days(1)
+        })
+    {
+        return Err("The file contains an invalid break.".into());
     }
     let valid = |session: &Session| {
         !session.id.is_nil()
@@ -349,13 +361,28 @@ mod tests {
         let first: NaiveDate = "2026-11-09".parse().unwrap();
         let second = first.succ_opt().unwrap();
         let third = second.succ_opt().unwrap();
+        store
+            .connection
+            .execute_batch("DROP TABLE daily_plan_minutes;")
+            .unwrap();
+        store
+            .connection
+            .execute(
+                "INSERT INTO daily_interests VALUES (?1, ?2, 1, 0)",
+                rusqlite::params![first.to_string(), id.to_string()],
+            )
+            .unwrap();
+        let old = Store::import_database(&store.path).unwrap();
+        assert_eq!(old.daily_interests[&first][&id].planned_minutes, 0);
         let done = DailyInterest {
             selected: true,
             done: true,
+            planned_minutes: 60,
         };
         let pending = DailyInterest {
             selected: true,
             done: false,
+            planned_minutes: 25,
         };
         store.set_interest(first, id, Some(done)).unwrap();
         store.set_interest(second, id, Some(pending)).unwrap();
@@ -373,7 +400,54 @@ mod tests {
         assert!(fs::read(&path).unwrap().starts_with(b"SQLite format 3\0"));
         let imported = Store::import_database(&path).unwrap();
         assert_eq!(imported.daily_interests, reopened.daily_interests);
+        let backup = profile.path().join("timed-plan.json");
+        store.backup(&reopened, &backup).unwrap();
+        assert_eq!(
+            Store::read(&backup).unwrap().daily_interests,
+            reopened.daily_interests
+        );
         assert_eq!(imported.pillars[0].id, id);
+    }
+
+    #[test]
+    fn breaks_round_trip_from_an_older_profile_without_counting_as_study() {
+        let profile = tempfile::tempdir().unwrap();
+        let (store, _, _) = Store::open_dir(profile.path()).unwrap();
+        store
+            .connection
+            .execute_batch("DROP TABLE study_breaks;")
+            .unwrap();
+        assert!(
+            Store::import_database(&store.path)
+                .unwrap()
+                .breaks
+                .is_empty()
+        );
+        drop(store);
+
+        let (store, mut data, _) = Store::open_dir(profile.path()).unwrap();
+        let start = crate::model::now();
+        let entry = crate::model::StudyBreak {
+            id: Id::new_v4(),
+            start,
+            end: start + chrono::Duration::minutes(6),
+        };
+        data.breaks.push(entry.clone());
+        store.save(&data).unwrap();
+        drop(store);
+
+        let (store, reopened, _) = Store::open_dir(profile.path()).unwrap();
+        assert_eq!(reopened.breaks, [entry.clone()]);
+        assert_eq!(reopened.total(start, entry.end), 0.0);
+        let export = profile.path().join("breaks.db");
+        store.export_database(&reopened, &export).unwrap();
+        assert_eq!(
+            Store::import_database(&export).unwrap().breaks,
+            reopened.breaks
+        );
+        let backup = profile.path().join("breaks.json");
+        store.backup(&reopened, &backup).unwrap();
+        assert_eq!(Store::read(&backup).unwrap().breaks, reopened.breaks);
     }
 
     #[test]

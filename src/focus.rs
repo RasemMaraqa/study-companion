@@ -320,7 +320,7 @@ impl StudyApp {
             self.setup_break_ui(ui);
             return;
         }
-        if self.data.pillars.iter().all(|p| p.archived) {
+        if !self.in_welcome_tour() && self.data.pillars.iter().all(|p| p.archived) {
             widgets::card(ui, |ui| {
                 widgets::title(ui, "What are you studying?");
                 ui.label(locale::text(

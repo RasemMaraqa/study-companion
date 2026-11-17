@@ -15,6 +15,7 @@ use crate::{
     focus::{FocusDraft, WIDE_FOCUS_WIDTH},
     icons::Icon,
     model::{self, AlertSound, DailyInterest, Data, HomePage, Id, Pending, Session},
+    onboarding::{Tour, TourAction},
     settings::SettingsDraft,
     storage::Store,
     timer::{BreakClock, FocusClock},
@@ -109,6 +110,7 @@ pub struct StudyApp {
     pub finish_message: Option<String>,
     pub break_minutes: u16,
     pub settings: SettingsDraft,
+    tour: Option<Tour>,
     file_picker: rfd::FileDialog,
     file_job: Option<FileJob>,
     toast: Option<(String, bool, Instant)>,
@@ -124,8 +126,13 @@ impl StudyApp {
         } else {
             None
         };
+        let tour =
+            (data.preferences.welcome_tour_pending && data.pending.is_none() && rest.is_none())
+                .then(Tour::default);
         let screen = if data.pending.is_some() || rest.is_some() {
             Screen::Focus
+        } else if let Some(tour) = tour {
+            tour.screen()
         } else {
             data.preferences.home_page.into()
         };
@@ -136,6 +143,7 @@ impl StudyApp {
             floating_timer_position: None,
             break_selected: false,
             settings: SettingsDraft::from(&data),
+            tour,
             store,
             break_minutes: data.settings.break_minutes,
             data,
@@ -168,6 +176,35 @@ impl StudyApp {
         if screen != Screen::Focus {
             self.focus_only = false;
         }
+    }
+
+    pub fn in_welcome_tour(&self) -> bool {
+        self.tour.is_some()
+    }
+
+    fn show_welcome_tour(&mut self, ui: &mut Ui) {
+        let Some(tour) = self.tour else { return };
+        let action = tour.show(ui, self.data.preferences.language);
+        match action {
+            Some(TourAction::Navigate(step)) => {
+                self.tour = Some(step);
+                self.go(step.screen());
+            }
+            Some(TourAction::ChangeLanguage(language)) => {
+                if self.commit(|data| data.preferences.language = language) {
+                    self.settings = SettingsDraft::from(&self.data);
+                }
+            }
+            Some(TourAction::Exit) => {
+                if self.commit(|data| data.preferences.welcome_tour_pending = false) {
+                    self.settings = SettingsDraft::from(&self.data);
+                    self.tour = None;
+                    self.go(self.data.preferences.home_page.into());
+                }
+            }
+            None => return,
+        }
+        ui.ctx().request_repaint();
     }
 
     pub fn notice(&mut self, message: impl Into<String>) {
@@ -439,7 +476,8 @@ impl StudyApp {
         }
     }
 
-    pub fn restore(&mut self, data: Data, ctx: &egui::Context, message: &str) -> bool {
+    pub fn restore(&mut self, mut data: Data, ctx: &egui::Context, message: &str) -> bool {
+        data.preferences.welcome_tour_pending = self.data.preferences.welcome_tour_pending;
         if !self.commit(|current| *current = data) {
             return false;
         }
@@ -582,7 +620,7 @@ impl StudyApp {
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
-        if self.dialog.is_some() || self.file_job.is_some() {
+        if self.dialog.is_some() || self.file_job.is_some() || self.in_welcome_tour() {
             return;
         }
         if self.focus_only && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
@@ -635,6 +673,7 @@ impl eframe::App for StudyApp {
         let window_width = ctx.content_rect().width();
         let navigation_width = (window_width * 0.164).clamp(166.0, 226.0);
         let gutter = (window_width * 0.024).clamp(16.0, 42.0) as i8;
+        let tour_active = self.in_welcome_tour();
         if !self.focus_only {
             navigation
                 .resizable(false)
@@ -651,12 +690,18 @@ impl eframe::App for StudyApp {
                         .inner_margin(Margin::symmetric(14, 19)),
                 )
                 .show(ctx, |ui| {
-                    ui.add_enabled_ui(self.file_job.is_none() && self.dialog.is_none(), |ui| {
-                        egui::ScrollArea::vertical()
-                            .id_salt("sidebar-scroll")
-                            .auto_shrink([false, false])
-                            .show(ui, |ui| self.sidebar(ui));
-                    });
+                    if tour_active {
+                        ui.visuals_mut().disabled_alpha = 0.78;
+                    }
+                    ui.add_enabled_ui(
+                        self.file_job.is_none() && self.dialog.is_none() && !tour_active,
+                        |ui| {
+                            egui::ScrollArea::vertical()
+                                .id_salt("sidebar-scroll")
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| self.sidebar(ui));
+                        },
+                    );
                 });
         }
         egui::CentralPanel::default()
@@ -665,10 +710,14 @@ impl eframe::App for StudyApp {
                     .inner_margin(Margin::symmetric(gutter, gutter.min(28))),
             )
             .show(ctx, |ui| {
+                self.show_welcome_tour(ui);
                 if self.file_job.is_some() {
                     ui.label(locale::text("Waiting for the Windows file picker…"));
                 }
-                let enabled = self.file_job.is_none() && self.dialog.is_none();
+                let enabled = self.file_job.is_none() && self.dialog.is_none() && !tour_active;
+                if tour_active {
+                    ui.visuals_mut().disabled_alpha = 0.78;
+                }
                 egui::ScrollArea::vertical()
                     .id_salt(("page", self.screen.label()))
                     .auto_shrink([false, false])

@@ -82,6 +82,8 @@ pub struct StudyTask {
 pub struct Preferences {
     #[serde(default)]
     pub language: Language,
+    #[serde(default)]
+    pub welcome_tour_pending: bool,
     pub theme: Theme,
     #[serde(default)]
     pub palette: Palette,
@@ -105,6 +107,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             language: Language::English,
+            welcome_tour_pending: false,
             theme: Theme::System,
             palette: Palette::Forest,
             accent: [224, 158, 111],

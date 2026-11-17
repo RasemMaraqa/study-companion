@@ -56,6 +56,7 @@ impl Store {
                     break;
                 }
             }
+            data.preferences.welcome_tour_pending = !migrated;
             database::write_file(&path, &data)?;
         }
         let connection = database::open_live(&path)?;
@@ -300,6 +301,35 @@ mod tests {
     use crate::model::{Density, Palette, Theme};
 
     #[test]
+    fn welcome_tour_is_only_pending_on_a_new_profile() {
+        let existing = tempfile::tempdir().unwrap();
+        let database_path = existing.path().join("study-data-rust.db");
+        database::write_file(&database_path, &Data::default()).unwrap();
+        let connection = database::open_live(&database_path).unwrap();
+        connection
+            .execute(
+                "UPDATE profile SET preferences = json_remove(preferences, '$.welcomeTourPending')",
+                [],
+            )
+            .unwrap();
+        drop(connection);
+        let (_, existing_data, _) = Store::open_dir(existing.path()).unwrap();
+        assert!(!existing_data.preferences.welcome_tour_pending);
+
+        let fresh = tempfile::tempdir().unwrap();
+        let (store, data, _) = Store::open_dir(fresh.path()).unwrap();
+        assert!(data.preferences.welcome_tour_pending);
+        drop(store);
+        let (store, mut data, _) = Store::open_dir(fresh.path()).unwrap();
+        assert!(data.preferences.welcome_tour_pending);
+        data.preferences.welcome_tour_pending = false;
+        store.save(&data).unwrap();
+        drop(store);
+        let (_, data, _) = Store::open_dir(fresh.path()).unwrap();
+        assert!(!data.preferences.welcome_tour_pending);
+    }
+
+    #[test]
     fn legacy_data_is_imported_and_customized_backups_restore() {
         let profile = tempfile::tempdir().unwrap();
         let legacy = profile.path().join("study-data.json");
@@ -315,6 +345,7 @@ mod tests {
         fs::write(&legacy, old).unwrap();
         let (store, mut data, migrated) = Store::open_dir(profile.path()).unwrap();
         assert!(migrated);
+        assert!(!data.preferences.welcome_tour_pending);
         assert_eq!(data.version, DATA_VERSION);
         assert_eq!(data.task_name(&data.sessions[0]), "Read chapter");
         assert_eq!(data.sessions[0].seconds(), 300.0);

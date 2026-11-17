@@ -9,6 +9,7 @@ mod focus;
 mod icons;
 mod locale;
 mod model;
+mod onboarding;
 mod settings;
 mod storage;
 mod timer;

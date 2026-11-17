@@ -16,17 +16,18 @@ impl StudyApp {
         let today = model::today();
         widgets::heading(ui, "Today", &locale::date(today, "%A, %B %-d"));
         let has_subjects = self.data.pillars.iter().any(|p| !p.archived);
+        let show_plan = has_subjects || self.in_welcome_tour();
         self.focus_card(ui, today, has_subjects);
         ui.add_space(10.0);
 
-        if has_subjects && ui.available_width() >= 640.0 {
+        if show_plan && ui.available_width() >= 640.0 {
             ui.columns(2, |cols| {
                 let plan_column = usize::from(locale::rtl());
                 self.plan_ui(&mut cols[plan_column], today);
                 self.progress_ui(&mut cols[1 - plan_column], today);
             });
         } else {
-            if has_subjects {
+            if show_plan {
                 self.plan_ui(ui, today);
                 ui.add_space(10.0);
             }

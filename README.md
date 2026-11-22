@@ -8,7 +8,7 @@
 
 ## التحميل لويندوز
 
-آخر إصدار هو **2.6.0** لويندوز 10 و11 بنظام 64 بت. فيه ثيمات بتقدر تعملها وتعاينها بالوضع الفاتح والغامق وتشاركها كملفات JSON. [ملاحظات إصدار 2.6.0](https://github.com/RasemMaraqa/study-companion/releases/tag/v2.6.0)
+آخر إصدار هو **2.7.0** لويندوز 10 و11 بنظام 64 بت. التقويم فيه عروض للشهر والأسبوع واليوم وملء الشاشة، وصفحة اليوم بتعرض المهام المفتوحة لمواد خطة الدراسة. [ملاحظات إصدار 2.7.0](https://github.com/RasemMaraqa/study-companion/releases/tag/v2.7.0)
 
 - **نسخة التثبيت** بتضيف التطبيق لقائمة ابدأ، وفيك تحط اختصار عسطح المكتب. بيانات دراستك بتضلّ على الجهاز بعد إزالة التطبيق. [نزّل المثبّت](https://github.com/RasemMaraqa/study-companion/releases/latest/download/Study.Companion.Setup.exe)
 - **النسخة المحمولة** بتفتح مباشرة من الملف. النسختين بيستخدموا نفس بيانات الدراسة، فسكّر وحدة قبل ما تفتح الثانية. [نزّل النسخة المحمولة](https://github.com/RasemMaraqa/study-companion/releases/latest/download/Study.Companion.Portable.exe)

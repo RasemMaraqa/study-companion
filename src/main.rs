@@ -2,6 +2,7 @@
 
 mod activity;
 mod app;
+mod calendar;
 mod dashboard;
 mod database;
 mod editors;

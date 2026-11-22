@@ -63,10 +63,30 @@ Undo completion for {}	رجّع {} للخطة
 Mark {} done	علّم {} كمخلّصة
 Done	خلصت
 Choose subjects	اختار المواد
+Study plan tasks	مهام خطة الدراسة
+No open tasks for today’s study plan.	ما في مهام مفتوحة لخطة دراسة اليوم.
 Study time by subject	وقت الدراسة لكل مادة
 No study time logged today.	لسّه ما سجّلت وقت دراسة اليوم.
 Review your sessions or add study time you tracked elsewhere.	راجع جلساتك، أو سجّل وقت درست فيه برا التطبيق.
 Calendar	التقويم
+Month	الشهر
+Week	الأسبوع
+Day	اليوم
+Previous week	الأسبوع اللي قبل
+Next week	الأسبوع اللي بعد
+Expand calendar (F11)	وسّع التقويم (F11)
+Exit fullscreen	اخرج من ملء الشاشة
+Exit fullscreen (Esc)	اخرج من ملء الشاشة (Esc)
+Breaks	الاستراحات
+Search	بحث
+Search calendar events	دوّر بأحداث التقويم
+Search applied · {}	البحث المطبّق · {}
+{} · {} events	{} · عدد الأحداث {}
+Today · {}	اليوم · {}
+Open day view	افتح عرض اليوم
+Clock change	تغيير الساعة
+No events on this date.	ما في أحداث بهالتاريخ.
++{} more	+{} كمان
 Totals	الإحصائيات
 Previous day	اليوم اللي قبل
 Next day	اليوم اللي بعد

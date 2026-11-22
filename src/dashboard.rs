@@ -1,5 +1,7 @@
 use crate::locale;
 
+use std::cmp::Reverse;
+
 use chrono::NaiveDate;
 use eframe::egui::{Frame, Margin, Stroke, Ui, Vec2};
 
@@ -7,7 +9,7 @@ use crate::{
     app::{Screen, StudyApp},
     editors::{Dialog, SubjectPickerFor},
     icons::{self, Icon},
-    model::{self, DailyInterest},
+    model::{self, DailyInterest, TaskStatus},
     theme::Feature,
     widgets::{self, FEATURE_RADIUS, rgb},
 };
@@ -25,11 +27,16 @@ impl StudyApp {
             ui.columns(2, |cols| {
                 let plan_column = usize::from(locale::rtl());
                 self.plan_ui(&mut cols[plan_column], today);
-                self.progress_ui(&mut cols[1 - plan_column], today);
+                let detail = &mut cols[1 - plan_column];
+                self.plan_tasks_ui(detail, today);
+                detail.add_space(10.0);
+                self.progress_ui(detail, today);
             });
         } else {
             if show_plan {
                 self.plan_ui(ui, today);
+                ui.add_space(10.0);
+                self.plan_tasks_ui(ui, today);
                 ui.add_space(10.0);
             }
             if has_subjects || !self.data.sessions.is_empty() {
@@ -301,6 +308,55 @@ impl StudyApp {
                 minutes,
             });
         }
+    }
+
+    fn plan_tasks_ui(&self, ui: &mut Ui, day: NaiveDate) {
+        let plan = self.data.daily_interests.get(&day);
+        let mut tasks: Vec<_> = self
+            .data
+            .tasks
+            .iter()
+            .filter(|task| {
+                task.status != TaskStatus::Completed
+                    && plan
+                        .and_then(|entries| entries.get(&task.pillar_id))
+                        .is_some_and(|entry| entry.selected)
+            })
+            .filter_map(|task| {
+                self.data
+                    .pillar(task.pillar_id)
+                    .filter(|subject| !subject.archived)
+                    .map(|subject| (task, subject))
+            })
+            .collect();
+        tasks.sort_by_key(|(task, _)| {
+            (
+                task.due.is_none(),
+                task.due,
+                Reverse(task.priority as u8),
+                task.title.to_lowercase(),
+            )
+        });
+
+        widgets::card(ui, |ui| {
+            widgets::title(ui, "Study plan tasks");
+            if tasks.is_empty() {
+                ui.label(locale::rich("No open tasks for today’s study plan.").weak());
+            }
+            for (task, subject) in tasks {
+                ui.separator();
+                ui.strong(locale::user_text(&task.title));
+                locale::row(ui, true, |ui| {
+                    widgets::subject_dot(ui, subject);
+                    ui.label(locale::rich(&subject.name).small().weak());
+                    ui.label(
+                        locale::rich(widgets::due_label(task.due, day))
+                            .small()
+                            .weak(),
+                    );
+                });
+            }
+        });
     }
 
     fn progress_ui(&self, ui: &mut Ui, today: NaiveDate) {

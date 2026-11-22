@@ -61,6 +61,7 @@ pub struct SubjectPicker {
     purpose: SubjectPickerFor,
     selected: HashSet<Id>,
     query: String,
+    reset_scroll: bool,
 }
 
 impl Dialog {
@@ -152,6 +153,7 @@ impl Dialog {
             purpose,
             selected,
             query: String::new(),
+            reset_scroll: true,
         })
     }
 }
@@ -162,13 +164,33 @@ impl StudyApp {
             return;
         };
         let size = ctx.content_rect().size();
+        let full_screen = matches!(
+            &dialog,
+            Dialog::Subjects(SubjectPicker {
+                purpose: SubjectPickerFor::Plan(_),
+                ..
+            })
+        );
+        let margin = Margin::same(19);
+        let frame = if full_screen {
+            Frame::new().fill(ctx.style().visuals.window_fill)
+        } else {
+            Frame::popup(&ctx.style()).corner_radius(widgets::DIALOG_RADIUS)
+        };
         let modal = egui::Modal::new(egui::Id::new(("study-dialog", dialog.key())))
-            .frame(
-                Frame::popup(&ctx.style())
-                    .inner_margin(Margin::same(19))
-                    .corner_radius(widgets::DIALOG_RADIUS),
-            )
+            .frame(frame.inner_margin(margin))
             .show(ctx, |ui| {
+                if full_screen && let Dialog::Subjects(picker) = &mut dialog {
+                    let content_size = (size - margin.sum()).max(egui::Vec2::ZERO);
+                    ui.set_width(content_size.x);
+                    ui.set_height(content_size.y);
+                    return ui
+                        .with_layout(egui::Layout::top_down(locale::align()), |ui| {
+                            ui.set_width(content_size.x);
+                            self.choose_subjects(ui, picker)
+                        })
+                        .inner;
+                }
                 let max_width = if matches!(dialog, Dialog::PlanTime { .. }) {
                     380.0
                 } else {
@@ -247,7 +269,8 @@ impl StudyApp {
             ),
         };
         form_heading(ui, title, help);
-        widgets::search_field(ui, "Search subjects", &mut picker.query);
+        let search_changed =
+            widgets::search_field(ui, "Search subjects", &mut picker.query).changed();
         let query = picker.query.trim().to_lowercase();
         let mut subjects: Vec<_> = self
             .data
@@ -257,58 +280,53 @@ impl StudyApp {
             .collect();
         subjects.sort_by_key(|p| (p.archived, p.name.to_lowercase()));
         let active_ids: Vec<_> = subjects.iter().map(|p| p.id).collect();
-        let mut matches = 0;
-        egui::ScrollArea::vertical()
-            .id_salt("subject-options")
-            .max_height(240.0)
-            .show(ui, |ui| {
-                for subject in subjects.iter().filter(|p| {
-                    p.name.to_lowercase().contains(&query)
-                        || p.description.to_lowercase().contains(&query)
-                }) {
-                    matches += 1;
-                    ui.push_id(subject.id, |ui| {
-                        let mut selected = picker.selected.contains(&subject.id);
-                        let label = if subject.archived {
-                            locale::message("{} (archived)", &[&(subject.name)])
-                        } else {
-                            subject.name.clone()
-                        };
-                        if widgets::checkbox(ui, &mut selected, label).changed() {
-                            if selected {
-                                picker.selected.insert(subject.id);
+        subjects.retain(|p| {
+            p.name.to_lowercase().contains(&query) || p.description.to_lowercase().contains(&query)
+        });
+        let full_screen = matches!(picker.purpose, SubjectPickerFor::Plan(_));
+        let single_row_footer = full_screen && ui.available_width() >= 420.0;
+        let options = egui::ScrollArea::vertical().id_salt("subject-options");
+        let mut options = if full_screen {
+            let rows = if single_row_footer { 1.0 } else { 2.0 };
+            let footer_height = rows * (43.0 + ui.spacing().item_spacing.y) + 10.0;
+            options
+                .max_height((ui.available_height() - footer_height).max(0.0))
+                .auto_shrink([false, false])
+                .min_scrolled_height(0.0)
+        } else {
+            options.max_height(240.0)
+        };
+        if full_screen && (picker.reset_scroll || search_changed) {
+            options = options.vertical_scroll_offset(0.0);
+            picker.reset_scroll = false;
+        }
+        options.show(ui, |ui| {
+            if subjects.is_empty() {
+                ui.label(locale::text("No matching subjects."));
+            } else if full_screen {
+                let columns = (ui.available_width() / 300.0).floor().clamp(1.0, 3.0) as usize;
+                for row in subjects.chunks(columns) {
+                    ui.columns(columns, |cells| {
+                        for (index, subject) in row.iter().enumerate() {
+                            let column = if locale::rtl() {
+                                columns - 1 - index
                             } else {
-                                picker.selected.remove(&subject.id);
-                            }
+                                index
+                            };
+                            subject_option(&mut cells[column], &mut picker.selected, subject);
                         }
                     });
                 }
-                if matches == 0 {
-                    ui.label(locale::text("No matching subjects."));
+            } else {
+                for subject in subjects {
+                    subject_option(ui, &mut picker.selected, subject);
                 }
-            });
-        let may_clear = !matches!(picker.purpose, SubjectPickerFor::Focus);
-        let mut apply = false;
-        let mut cancel = false;
-        locale::row(ui, true, |ui| {
-            ui.label(locale::text(locale::message(
-                "{} selected",
-                &[&(picker.selected.len())],
-            )));
-            if !picker.selected.is_empty()
-                && icons::action(ui, Icon::Close, "Clear selection").clicked()
-            {
-                picker.selected.clear();
             }
         });
-        locale::row(ui, true, |ui| {
-            apply = ui
-                .add_enabled_ui(may_clear || !picker.selected.is_empty(), |ui| {
-                    widgets::primary_icon(ui, Icon::Done, "Apply selection").clicked()
-                })
-                .inner;
-            cancel = icons::action(ui, Icon::Close, "Cancel").clicked();
-        });
+        if full_screen {
+            ui.add_space(6.0);
+        }
+        let (apply, cancel) = subject_picker_actions(ui, picker, single_row_footer);
         if !apply {
             return cancel;
         }
@@ -1095,6 +1113,68 @@ fn upsert<T>(items: &mut Vec<T>, value: T, id: impl Fn(&T) -> Id) {
         *item = value;
     } else {
         items.push(value);
+    }
+}
+
+fn subject_option(ui: &mut Ui, selection: &mut HashSet<Id>, subject: &Pillar) {
+    ui.push_id(subject.id, |ui| {
+        let mut selected = selection.contains(&subject.id);
+        let label = if subject.archived {
+            locale::message("{} (archived)", &[&subject.name])
+        } else {
+            subject.name.clone()
+        };
+        if widgets::checkbox(ui, &mut selected, label).changed() {
+            if selected {
+                selection.insert(subject.id);
+            } else {
+                selection.remove(&subject.id);
+            }
+        }
+    });
+}
+
+fn subject_picker_actions(
+    ui: &mut Ui,
+    picker: &mut SubjectPicker,
+    single_row: bool,
+) -> (bool, bool) {
+    let selection = |ui: &mut Ui, picker: &mut SubjectPicker| {
+        ui.label(locale::text(locale::message(
+            "{} selected",
+            &[&picker.selected.len()],
+        )));
+        if !picker.selected.is_empty() {
+            let clear = if single_row {
+                icons::only(ui, Icon::Close, "Clear selection")
+            } else {
+                icons::action(ui, Icon::Close, "Clear selection")
+            };
+            if clear.clicked() {
+                picker.selected.clear();
+            }
+        }
+    };
+    let actions = |ui: &mut Ui, picker: &SubjectPicker| {
+        let can_apply =
+            !matches!(picker.purpose, SubjectPickerFor::Focus) || !picker.selected.is_empty();
+        let apply = ui
+            .add_enabled_ui(can_apply, |ui| {
+                widgets::primary_icon(ui, Icon::Done, "Apply selection").clicked()
+            })
+            .inner;
+        let cancel = icons::action(ui, Icon::Close, "Cancel").clicked();
+        (apply, cancel)
+    };
+    if single_row {
+        locale::row(ui, false, |ui| {
+            selection(ui, picker);
+            actions(ui, picker)
+        })
+        .inner
+    } else {
+        locale::row(ui, true, |ui| selection(ui, picker));
+        locale::row(ui, true, |ui| actions(ui, picker)).inner
     }
 }
 

@@ -11,6 +11,7 @@ use chrono::NaiveDate;
 use eframe::egui::{self, Button, Frame, Key, Margin, Modifiers, Stroke, Ui, Vec2};
 
 use crate::{
+    calendar::CalendarState,
     editors::{Confirmation, Dialog},
     focus::{FocusDraft, WIDE_FOCUS_WIDTH},
     icons::Icon,
@@ -102,6 +103,7 @@ pub struct StudyApp {
     pub activity_filter: HashSet<Id>,
     pub activity_totals: bool,
     pub activity_search: String,
+    pub calendar: CalendarState,
     pub focus: FocusDraft,
     pub focus_only: bool,
     pub floating_timer: bool,
@@ -159,6 +161,7 @@ impl StudyApp {
             activity_filter: HashSet::new(),
             activity_totals: false,
             activity_search: String::new(),
+            calendar: CalendarState::default(),
             clock: None,
             rest,
             finish_message: None,
@@ -175,6 +178,9 @@ impl StudyApp {
 
     pub fn go(&mut self, screen: Screen) {
         self.screen = screen;
+        if screen != Screen::Activity {
+            self.calendar.expanded = false;
+        }
         if screen != Screen::Focus {
             self.focus_only = false;
         }
@@ -534,6 +540,7 @@ impl StudyApp {
         self.activity_filter.clear();
         self.activity_totals = false;
         self.activity_search.clear();
+        self.calendar = CalendarState::default();
         self.activity_day = model::today();
         self.settings = SettingsDraft::from(&self.data);
         self.focus = FocusDraft::new(&self.data);
@@ -656,6 +663,17 @@ impl StudyApp {
         {
             self.focus_only = false;
         }
+        if self.screen == Screen::Activity && !self.activity_totals {
+            if ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::F11)) {
+                self.calendar.expanded = !self.calendar.expanded;
+            }
+            if self.calendar.expanded
+                && !egui::Popup::is_any_open(ctx)
+                && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
+            {
+                self.calendar.expanded = false;
+            }
+        }
         if ctx.input_mut(|input| input.consume_key(Modifiers::CTRL, Key::Num3)) {
             self.go(Screen::Roadmap);
         }
@@ -700,10 +718,14 @@ impl eframe::App for StudyApp {
             self.error("The timer checkpoint could not be saved. Check that your local data folder is writable.");
         }
         let window_width = ctx.content_rect().width();
-        let navigation_width = (window_width * 0.164).clamp(166.0, 226.0);
-        let gutter = (window_width * 0.024).clamp(16.0, 42.0) as i8;
+        let expanded = self.screen == Screen::Activity && self.calendar.expanded;
+        let expansion =
+            ctx.animate_bool_with_time(egui::Id::new("calendar-expansion"), expanded, 0.18);
+        let navigation_width = (window_width * 0.164).clamp(166.0, 226.0) * (1.0 - expansion);
+        let gutter = egui::lerp((window_width * 0.024).clamp(16.0, 42.0)..=12.0, expansion) as i8;
         let tour_active = self.in_welcome_tour();
-        if !self.focus_only {
+        if !self.focus_only && navigation_width >= 1.0 {
+            let rail_margin = (14.0 * (1.0 - expansion)) as i8;
             navigation
                 .resizable(false)
                 .exact_width(navigation_width)
@@ -715,9 +737,12 @@ impl eframe::App for StudyApp {
                         )
                         .navigation
                         .fill))
-                        .inner_margin(Margin::symmetric(14, 19)),
+                        .inner_margin(Margin::symmetric(rail_margin, 19)),
                 )
                 .show(ctx, |ui| {
+                    if expansion > 0.0 {
+                        return;
+                    }
                     if tour_active {
                         ui.visuals_mut().disabled_alpha = 0.78;
                     }
@@ -745,6 +770,15 @@ impl eframe::App for StudyApp {
                 let enabled = self.file_job.is_none() && self.dialog.is_none() && !tour_active;
                 if tour_active {
                     ui.visuals_mut().disabled_alpha = 0.78;
+                }
+                if expanded {
+                    ui.add_enabled_ui(enabled, |ui| {
+                        ui.with_layout(egui::Layout::top_down(locale::align()), |ui| {
+                            ui.set_width(ui.available_width());
+                            self.activity_calendar(ui);
+                        });
+                    });
+                    return;
                 }
                 egui::ScrollArea::vertical()
                     .id_salt(("page", self.screen.label()))

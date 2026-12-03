@@ -7,7 +7,7 @@ use eframe::egui::{
 
 use crate::{
     icons::{self, Icon},
-    model::{Density, Pillar, Preferences, Theme, duration},
+    model::{Density, Pillar, Preferences, Theme},
     theme::{self, ModeColors, Registry, States},
 };
 
@@ -288,27 +288,6 @@ pub fn subject_dot(ui: &mut Ui, pillar: &Pillar) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(12.0), egui::Sense::hover());
     ui.painter()
         .circle_filled(rect.center(), 4.5, pillar_color(pillar));
-}
-
-pub fn subject_totals(ui: &mut Ui, totals: Vec<(&Pillar, f64)>, empty: &str) {
-    if totals.is_empty() {
-        ui.label(locale::rich(empty).weak());
-    }
-    for (pillar, seconds) in totals {
-        locale::row(ui, true, |ui| {
-            subject_dot(ui, pillar);
-            ui.label(locale::user_text(format!(
-                "{}{} · {}",
-                pillar.name,
-                if pillar.archived {
-                    locale::translate(" (archived)")
-                } else {
-                    ""
-                },
-                duration(seconds),
-            )));
-        });
-    }
 }
 
 pub fn card<R>(ui: &mut Ui, draw: impl FnOnce(&mut Ui) -> R) -> R {
@@ -607,22 +586,6 @@ pub fn meter(ui: &mut Ui, ratio: f64, fill: Color32) {
             .fill(fill)
             .corner_radius(3.0),
     );
-}
-
-pub fn target(ui: &mut Ui, label: &str, seconds: f64, minutes: u16) {
-    let goal = f64::from(minutes) * 60.0;
-    let amount = if minutes == 0 {
-        locale::message("{} studied · No target", &[&(duration(seconds))])
-    } else if seconds >= goal {
-        locale::message("{} / {} · Met", &[&(duration(seconds)), &(duration(goal))])
-    } else {
-        format!("{} / {}", duration(seconds), duration(goal))
-    };
-    ui.label(locale::rich(label).strong());
-    ui.label(locale::rich(amount).small().weak());
-    if goal > 0.0 {
-        meter(ui, seconds / goal, accent(ui));
-    }
 }
 
 pub fn two(ui: &mut Ui, left: impl FnOnce(&mut Ui), right: impl FnOnce(&mut Ui)) {

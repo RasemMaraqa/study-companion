@@ -1,6 +1,6 @@
 use crate::locale;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use chrono::{Datelike, Local, NaiveDate, NaiveTime, TimeZone, Timelike};
 use eframe::egui::{self, Context, Frame, Margin, Ui};
@@ -42,11 +42,6 @@ pub enum Dialog {
     Details(Id),
     BreakDetails(Id),
     Subjects(SubjectPicker),
-    PlanTime {
-        day: NaiveDate,
-        subject: Id,
-        minutes: u16,
-    },
     Confirm(Confirmation),
 }
 
@@ -55,12 +50,18 @@ pub enum SubjectPickerFor {
     Plan(NaiveDate),
     Focus,
     History,
+    Analytics,
 }
 
 pub struct SubjectPicker {
     purpose: SubjectPickerFor,
     selected: HashSet<Id>,
     query: String,
+    reset_scroll: bool,
+    initialized: bool,
+    order: Vec<Id>,
+    minutes: HashMap<Id, u16>,
+    task: Option<Id>,
 }
 
 impl Dialog {
@@ -72,7 +73,6 @@ impl Dialog {
             Self::Details(_) => "details",
             Self::BreakDetails(_) => "break-details",
             Self::Subjects(_) => "subject-picker",
-            Self::PlanTime { .. } => "plan-time",
             Self::Confirm(_) => "confirm",
         }
     }
@@ -152,6 +152,11 @@ impl Dialog {
             purpose,
             selected,
             query: String::new(),
+            reset_scroll: true,
+            initialized: false,
+            order: Vec::new(),
+            minutes: HashMap::new(),
+            task: None,
         })
     }
 }
@@ -162,17 +167,23 @@ impl StudyApp {
             return;
         };
         let size = ctx.content_rect().size();
+        let margin = Margin::same(19);
+        let frame = Frame::popup(&ctx.style()).corner_radius(widgets::DIALOG_RADIUS);
         let modal = egui::Modal::new(egui::Id::new(("study-dialog", dialog.key())))
-            .frame(
-                Frame::popup(&ctx.style())
-                    .inner_margin(Margin::same(19))
-                    .corner_radius(widgets::DIALOG_RADIUS),
-            )
+            .frame(frame.inner_margin(margin))
             .show(ctx, |ui| {
-                let max_width = if matches!(dialog, Dialog::PlanTime { .. }) {
-                    380.0
-                } else {
-                    530.0
+                let max_width = match &dialog {
+                    Dialog::Subjects(picker)
+                        if matches!(picker.purpose, SubjectPickerFor::Plan(_)) =>
+                    {
+                        900.0
+                    }
+                    Dialog::Subjects(picker)
+                        if matches!(picker.purpose, SubjectPickerFor::Focus) =>
+                    {
+                        760.0
+                    }
+                    _ => 530.0,
                 };
                 let width = (size.x - 70.0).clamp(270.0, max_width);
                 let height = (size.y - 86.0).max(175.0);
@@ -204,11 +215,6 @@ impl StudyApp {
                                 Dialog::Details(id) => self.session_details(ui, *id),
                                 Dialog::BreakDetails(id) => self.break_details(ui, *id),
                                 Dialog::Subjects(picker) => self.choose_subjects(ui, picker),
-                                Dialog::PlanTime {
-                                    day,
-                                    subject,
-                                    minutes,
-                                } => self.edit_plan_time(ui, *day, *subject, minutes),
                                 Dialog::Confirm(action) => self.confirm_ui(ui, action),
                             }
                         })
@@ -232,6 +238,13 @@ impl StudyApp {
     }
 
     fn choose_subjects(&mut self, ui: &mut Ui, picker: &mut SubjectPicker) -> bool {
+        if matches!(
+            picker.purpose,
+            SubjectPickerFor::Plan(_) | SubjectPickerFor::Focus
+        ) {
+            return self.planning_picker(ui, picker);
+        }
+
         let (title, help) = match picker.purpose {
             SubjectPickerFor::Plan(_) => (
                 "Choose subjects for today",
@@ -241,80 +254,86 @@ impl StudyApp {
                 "Choose subjects for Focus",
                 "Select subjects for your next sessions. The timer tracks one subject at a time.",
             ),
-            SubjectPickerFor::History => (
+            SubjectPickerFor::History | SubjectPickerFor::Analytics => (
                 "Filter by subject",
                 "Clear your selection to see sessions from all subjects.",
             ),
         };
         form_heading(ui, title, help);
-        widgets::search_field(ui, "Search subjects", &mut picker.query);
+        let search_changed =
+            widgets::search_field(ui, "Search subjects", &mut picker.query).changed();
         let query = picker.query.trim().to_lowercase();
         let mut subjects: Vec<_> = self
             .data
             .pillars
             .iter()
-            .filter(|p| !p.archived || matches!(picker.purpose, SubjectPickerFor::History))
+            .filter(|p| {
+                !p.archived
+                    || matches!(
+                        picker.purpose,
+                        SubjectPickerFor::History | SubjectPickerFor::Analytics
+                    )
+            })
             .collect();
         subjects.sort_by_key(|p| (p.archived, p.name.to_lowercase()));
         let active_ids: Vec<_> = subjects.iter().map(|p| p.id).collect();
-        let mut matches = 0;
-        egui::ScrollArea::vertical()
-            .id_salt("subject-options")
-            .max_height(240.0)
-            .show(ui, |ui| {
-                for subject in subjects.iter().filter(|p| {
-                    p.name.to_lowercase().contains(&query)
-                        || p.description.to_lowercase().contains(&query)
-                }) {
-                    matches += 1;
-                    ui.push_id(subject.id, |ui| {
-                        let mut selected = picker.selected.contains(&subject.id);
-                        let label = if subject.archived {
-                            locale::message("{} (archived)", &[&(subject.name)])
-                        } else {
-                            subject.name.clone()
-                        };
-                        if widgets::checkbox(ui, &mut selected, label).changed() {
-                            if selected {
-                                picker.selected.insert(subject.id);
+        subjects.retain(|p| {
+            p.name.to_lowercase().contains(&query) || p.description.to_lowercase().contains(&query)
+        });
+        let full_screen = matches!(picker.purpose, SubjectPickerFor::Plan(_));
+        let single_row_footer = full_screen && ui.available_width() >= 420.0;
+        let options = egui::ScrollArea::vertical().id_salt("subject-options");
+        let mut options = if full_screen {
+            let rows = if single_row_footer { 1.0 } else { 2.0 };
+            let footer_height = rows * (43.0 + ui.spacing().item_spacing.y) + 10.0;
+            options
+                .max_height((ui.available_height() - footer_height).max(0.0))
+                .auto_shrink([false, false])
+                .min_scrolled_height(0.0)
+        } else {
+            options.max_height(240.0)
+        };
+        if full_screen && (picker.reset_scroll || search_changed) {
+            options = options.vertical_scroll_offset(0.0);
+            picker.reset_scroll = false;
+        }
+        options.show(ui, |ui| {
+            if subjects.is_empty() {
+                ui.label(locale::text("No matching subjects."));
+            } else if full_screen {
+                let columns = (ui.available_width() / 300.0).floor().clamp(1.0, 3.0) as usize;
+                for row in subjects.chunks(columns) {
+                    ui.columns(columns, |cells| {
+                        for (index, subject) in row.iter().enumerate() {
+                            let column = if locale::rtl() {
+                                columns - 1 - index
                             } else {
-                                picker.selected.remove(&subject.id);
-                            }
+                                index
+                            };
+                            subject_option(&mut cells[column], &mut picker.selected, subject);
                         }
                     });
                 }
-                if matches == 0 {
-                    ui.label(locale::text("No matching subjects."));
+            } else {
+                for subject in subjects {
+                    subject_option(ui, &mut picker.selected, subject);
                 }
-            });
-        let may_clear = !matches!(picker.purpose, SubjectPickerFor::Focus);
-        let mut apply = false;
-        let mut cancel = false;
-        locale::row(ui, true, |ui| {
-            ui.label(locale::text(locale::message(
-                "{} selected",
-                &[&(picker.selected.len())],
-            )));
-            if !picker.selected.is_empty()
-                && icons::action(ui, Icon::Close, "Clear selection").clicked()
-            {
-                picker.selected.clear();
             }
         });
-        locale::row(ui, true, |ui| {
-            apply = ui
-                .add_enabled_ui(may_clear || !picker.selected.is_empty(), |ui| {
-                    widgets::primary_icon(ui, Icon::Done, "Apply selection").clicked()
-                })
-                .inner;
-            cancel = icons::action(ui, Icon::Close, "Cancel").clicked();
-        });
+        if full_screen {
+            ui.add_space(6.0);
+        }
+        let (apply, cancel) = subject_picker_actions(ui, picker, single_row_footer);
         if !apply {
             return cancel;
         }
         match picker.purpose {
             SubjectPickerFor::History => {
                 self.activity_filter = picker.selected.clone();
+                true
+            }
+            SubjectPickerFor::Analytics => {
+                self.analytics.subjects.clone_from(&picker.selected);
                 true
             }
             SubjectPickerFor::Focus => {
@@ -358,47 +377,288 @@ impl StudyApp {
         }
     }
 
-    fn edit_plan_time(
-        &mut self,
-        ui: &mut Ui,
-        day: NaiveDate,
-        subject: Id,
-        minutes: &mut u16,
-    ) -> bool {
-        let Some(mut entry) = self
-            .data
-            .daily_interests
-            .get(&day)
-            .and_then(|entries| entries.get(&subject))
-            .copied()
-        else {
-            return true;
+    fn planning_picker(&mut self, ui: &mut Ui, picker: &mut SubjectPicker) -> bool {
+        let day = match picker.purpose {
+            SubjectPickerFor::Plan(day) => Some(day),
+            _ => None,
         };
-        form_heading(ui, "Plan study time", self.data.pillar_name(subject));
-        widgets::card(ui, |ui| {
-            widgets::overline(ui, "Quick picks");
-            let presets = self.data.preferences.plan_presets;
-            for (index, preset) in presets.into_iter().enumerate() {
-                if !presets[..index].contains(&preset) {
-                    ui.radio_value(
-                        minutes,
-                        preset,
-                        locale::text(model::duration(f64::from(preset) * 60.0)),
+        if !picker.initialized {
+            if let Some(day) = day {
+                picker.order = crate::study::plan(&self.data, day);
+                picker.minutes = self
+                    .data
+                    .daily_interests
+                    .get(&day)
+                    .map(|items| {
+                        items
+                            .iter()
+                            .map(|(id, e)| (*id, e.planned_minutes))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+            } else {
+                let first = self
+                    .focus
+                    .pillar
+                    .or_else(|| picker.selected.iter().copied().min());
+                picker.selected = first.into_iter().collect();
+                picker.task = self.focus.task;
+            }
+            picker.initialized = true;
+        }
+        form_heading(
+            ui,
+            if day.is_some() {
+                "Plan your day"
+            } else {
+                "Choose a subject"
+            },
+            if day.is_some() {
+                "Choose your priorities. Durations are optional; completion is always your choice."
+            } else {
+                "Choose one subject for this session. A task is optional."
+            },
+        );
+        widgets::search_field(ui, "Search subjects", &mut picker.query);
+        let mut subjects: Vec<_> = self
+            .data
+            .pillars
+            .iter()
+            .filter(|p| !p.archived)
+            .cloned()
+            .collect();
+        subjects.sort_by_key(|p| p.name.to_lowercase());
+        let query = picker.query.to_lowercase();
+        picker
+            .selected
+            .retain(|id| subjects.iter().any(|p| p.id == *id));
+        picker.order.retain(|id| picker.selected.contains(id));
+        for p in &subjects {
+            if picker.selected.contains(&p.id) && !picker.order.contains(&p.id) {
+                picker.order.push(p.id);
+            }
+        }
+        let available = |ui: &mut Ui, picker: &mut SubjectPicker| {
+            egui::ScrollArea::vertical()
+                .id_salt("available-subjects")
+                .max_height(390.0)
+                .show(ui, |ui| {
+                    for p in subjects.iter().filter(|p| {
+                        p.name.to_lowercase().contains(&query)
+                            || p.description.to_lowercase().contains(&query)
+                    }) {
+                        let selected = picker.selected.contains(&p.id);
+                        let open = self
+                            .data
+                            .tasks
+                            .iter()
+                            .filter(|t| t.pillar_id == p.id && t.status != TaskStatus::Completed)
+                            .count();
+                        let due = self
+                            .data
+                            .tasks
+                            .iter()
+                            .filter(|t| t.pillar_id == p.id && t.status != TaskStatus::Completed)
+                            .filter_map(|t| t.due)
+                            .min();
+                        ui.push_id(p.id, |ui| {
+                            let label = format!(
+                                "{} {}\n{} · {}",
+                                if selected {
+                                    locale::translate("Selected")
+                                } else {
+                                    ""
+                                },
+                                p.name,
+                                locale::message("{} open tasks", &[&open]),
+                                widgets::due_label(due, model::today())
+                            );
+                            let response = crate::experience::subject_card(ui, p, label, selected);
+                            let color = widgets::pillar_color(p);
+                            let x = if locale::rtl() {
+                                response.rect.right() - 3.0
+                            } else {
+                                response.rect.left() + 3.0
+                            };
+                            ui.painter().line_segment(
+                                [
+                                    egui::pos2(x, response.rect.top() + 8.0),
+                                    egui::pos2(x, response.rect.bottom() - 8.0),
+                                ],
+                                egui::Stroke::new(3.0_f32, color),
+                            );
+                            if response.clicked() {
+                                if day.is_none() {
+                                    picker.selected.clear();
+                                    picker.task = None;
+                                    picker.selected.insert(p.id);
+                                } else if selected {
+                                    picker.selected.remove(&p.id);
+                                } else {
+                                    picker.selected.insert(p.id);
+                                    picker.order.push(p.id);
+                                }
+                            }
+                        });
+                        ui.add_space(5.0);
+                    }
+                });
+        };
+        let selection = |ui: &mut Ui, picker: &mut SubjectPicker| {
+            widgets::title(
+                ui,
+                if day.is_some() {
+                    "Your study sequence"
+                } else {
+                    "This session"
+                },
+            );
+            if picker.selected.is_empty() {
+                ui.label(locale::rich("Select a subject to continue.").weak());
+            }
+            if day.is_some() {
+                let order = picker.order.clone();
+                for (i, id) in order.iter().enumerate() {
+                    ui.push_id(("plan", id), |ui| {
+                        let Some(p) = self.data.pillar(*id) else {
+                            return;
+                        };
+                        ui.separator();
+                        locale::row(ui, true, |ui| {
+                            widgets::subject_dot(ui, p);
+                            ui.label(locale::rich(&p.name).strong());
+                        });
+                        let minutes = picker.minutes.entry(*id).or_default();
+                        widgets::minutes(ui, "Minutes (0 = flexible)", minutes, 0..=1440);
+                        locale::row(ui, true, |ui| {
+                            for preset in self.data.preferences.plan_presets {
+                                if ui
+                                    .small_button(model::duration(f64::from(preset) * 60.0))
+                                    .clicked()
+                                {
+                                    *minutes = preset;
+                                }
+                            }
+                        });
+                        locale::row(ui, true, |ui| {
+                            if ui
+                                .add_enabled_ui(i > 0, |ui| {
+                                    icons::only(ui, Icon::Previous, "Move up")
+                                })
+                                .inner
+                                .clicked()
+                            {
+                                picker.order.swap(i, i - 1);
+                            }
+                            if ui
+                                .add_enabled_ui(i + 1 < order.len(), |ui| {
+                                    icons::only(ui, Icon::Next, "Move down")
+                                })
+                                .inner
+                                .clicked()
+                            {
+                                picker.order.swap(i, i + 1);
+                            }
+                            if icons::only(ui, Icon::Close, "Remove subject").clicked() {
+                                picker.selected.remove(id);
+                            }
+                        });
+                    });
+                }
+                let total: u32 = picker
+                    .selected
+                    .iter()
+                    .map(|id| u32::from(*picker.minutes.get(id).unwrap_or(&0)))
+                    .sum();
+                ui.label(
+                    locale::rich(locale::message(
+                        "{} subjects · {} planned",
+                        &[
+                            &picker.selected.len(),
+                            &model::duration(f64::from(total) * 60.0),
+                        ],
+                    ))
+                    .strong(),
+                );
+                ui.label(
+                    locale::rich("Planned duration is separate from your daily goal.")
+                        .small()
+                        .weak(),
+                );
+            } else if let Some(id) = picker.selected.iter().next() {
+                ui.label(locale::rich(self.data.pillar_name(*id)).heading());
+                let tasks: Vec<_> = self
+                    .data
+                    .tasks
+                    .iter()
+                    .filter(|t| t.pillar_id == *id && t.status != TaskStatus::Completed)
+                    .collect();
+                let values: Vec<_> = std::iter::once(None)
+                    .chain(tasks.iter().map(|t| Some(t.id)))
+                    .collect();
+                widgets::select(ui, "picker-task", "Task", &mut picker.task, &values, |id| {
+                    tasks
+                        .iter()
+                        .find(|t| Some(t.id) == id)
+                        .map_or(locale::text("No task"), |t| locale::user_text(&t.title))
+                });
+            }
+        };
+        if ui.available_width() >= 650.0 {
+            ui.columns(2, |columns| {
+                let first = usize::from(locale::rtl());
+                available(&mut columns[first], picker);
+                egui::ScrollArea::vertical()
+                    .id_salt("selected-subjects")
+                    .max_height(390.0)
+                    .show(&mut columns[1 - first], |ui| selection(ui, picker));
+            });
+        } else {
+            available(ui, picker);
+            ui.separator();
+            selection(ui, picker);
+        }
+        ui.separator();
+        let (apply, cancel) = subject_picker_actions(ui, picker, false);
+        if !apply {
+            return cancel;
+        }
+        if let Some(day) = day {
+            self.commit(|data| {
+                let entries = data.daily_interests.entry(day).or_default();
+                for p in &subjects {
+                    let old = entries.get(&p.id).copied().unwrap_or(model::DailyInterest {
+                        selected: false,
+                        done: false,
+                        planned_minutes: 0,
+                    });
+                    entries.insert(
+                        p.id,
+                        model::DailyInterest {
+                            selected: picker.selected.contains(&p.id),
+                            planned_minutes: picker
+                                .minutes
+                                .get(&p.id)
+                                .copied()
+                                .unwrap_or(old.planned_minutes),
+                            ..old
+                        },
                     );
                 }
+                let mut order = picker.order.clone();
+                order.retain(|id| picker.selected.contains(id));
+                data.workspace.plan_order.insert(day, order);
+            })
+        } else {
+            let selected = picker.selected.iter().next().copied();
+            if self.focus.pillar != selected {
+                self.focus.intention.clear();
             }
-            ui.radio_value(minutes, 0, locale::text("No planned time"));
-        });
-        ui.add_space(6.0);
-        egui::CollapsingHeader::new(locale::text("Custom time"))
-            .default_open(*minutes != 0 && !self.data.preferences.plan_presets.contains(minutes))
-            .show(ui, |ui| {
-                widgets::minutes(ui, "Planned time", minutes, 0..=1440);
-            });
-        ui.add_space(6.0);
-        let buttons = form_buttons(ui, "Save time");
-        entry.planned_minutes = *minutes;
-        buttons.cancel || (buttons.save && self.set_interest(day, subject, entry))
+            self.focus.pillar = selected;
+            self.focus.task = picker.task;
+            self.focus.subjects = picker.selected.clone();
+            true
+        }
     }
 
     fn break_details(&self, ui: &mut Ui, id: Id) -> bool {
@@ -642,7 +902,32 @@ impl StudyApp {
         if !task.is_empty() {
             ui.label(locale::text(locale::message("Task · {}", &[&(task)])));
         }
+        if let Some(journal) = self.data.workspace.journal.get(&id) {
+            if !journal.notes.is_empty() {
+                ui.separator();
+                widgets::title(ui, "Notes");
+                for note in &journal.notes {
+                    ui.label(locale::user_text(note));
+                }
+            }
+            if !journal.reflection.is_empty() {
+                widgets::title(ui, "Reflection (optional)");
+                ui.label(locale::user_text(&journal.reflection));
+            }
+        }
         let mut close = false;
+        if !self.focus_available() && icons::action(ui, Icon::Timer, "Review in Focus").clicked() {
+            self.experience.completion = Some(id);
+            self.experience.reflection = self
+                .data
+                .workspace
+                .journal
+                .get(&id)
+                .map(|j| j.reflection.clone())
+                .unwrap_or_default();
+            self.go(Screen::Focus);
+            return true;
+        }
         locale::row(ui, true, |ui| {
             if widgets::primary_icon(ui, Icon::Edit, "Edit session").clicked() {
                 self.dialog = Some(Dialog::session(
@@ -880,7 +1165,10 @@ impl StudyApp {
                     pillar.archived = true;
                 }
             }
-            Confirmation::Discard => data.pending = None,
+            Confirmation::Discard => {
+                data.pending = None;
+                data.workspace.cycle = None;
+            }
             Confirmation::Restore(_) | Confirmation::Import(_) => unreachable!(),
         });
         if ok {
@@ -1095,6 +1383,68 @@ fn upsert<T>(items: &mut Vec<T>, value: T, id: impl Fn(&T) -> Id) {
         *item = value;
     } else {
         items.push(value);
+    }
+}
+
+fn subject_option(ui: &mut Ui, selection: &mut HashSet<Id>, subject: &Pillar) {
+    ui.push_id(subject.id, |ui| {
+        let mut selected = selection.contains(&subject.id);
+        let label = if subject.archived {
+            locale::message("{} (archived)", &[&subject.name])
+        } else {
+            subject.name.clone()
+        };
+        if widgets::checkbox(ui, &mut selected, label).changed() {
+            if selected {
+                selection.insert(subject.id);
+            } else {
+                selection.remove(&subject.id);
+            }
+        }
+    });
+}
+
+fn subject_picker_actions(
+    ui: &mut Ui,
+    picker: &mut SubjectPicker,
+    single_row: bool,
+) -> (bool, bool) {
+    let selection = |ui: &mut Ui, picker: &mut SubjectPicker| {
+        ui.label(locale::text(locale::message(
+            "{} selected",
+            &[&picker.selected.len()],
+        )));
+        if !picker.selected.is_empty() {
+            let clear = if single_row {
+                icons::only(ui, Icon::Close, "Clear selection")
+            } else {
+                icons::action(ui, Icon::Close, "Clear selection")
+            };
+            if clear.clicked() {
+                picker.selected.clear();
+            }
+        }
+    };
+    let actions = |ui: &mut Ui, picker: &SubjectPicker| {
+        let can_apply =
+            !matches!(picker.purpose, SubjectPickerFor::Focus) || !picker.selected.is_empty();
+        let apply = ui
+            .add_enabled_ui(can_apply, |ui| {
+                widgets::primary_icon(ui, Icon::Done, "Apply selection").clicked()
+            })
+            .inner;
+        let cancel = icons::action(ui, Icon::Close, "Cancel").clicked();
+        (apply, cancel)
+    };
+    if single_row {
+        locale::row(ui, false, |ui| {
+            selection(ui, picker);
+            actions(ui, picker)
+        })
+        .inner
+    } else {
+        locale::row(ui, true, |ui| selection(ui, picker));
+        locale::row(ui, true, |ui| actions(ui, picker)).inner
     }
 }
 

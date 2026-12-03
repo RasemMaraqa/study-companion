@@ -36,7 +36,7 @@ impl Store {
         Self::open_dir(&dir)
     }
 
-    fn open_dir(dir: &Path) -> Result<(Self, Data, bool)> {
+    pub(crate) fn open_dir(dir: &Path) -> Result<(Self, Data, bool)> {
         fs::create_dir_all(dir)?;
         let path = dir.join("study-data-rust.db");
         let lock = OpenOptions::new()
@@ -240,6 +240,36 @@ fn validate(data: &Data) -> Result<()> {
     let settings = &data.settings;
     let prefs = &data.preferences;
     Registry::new(&prefs.custom_themes).validate()?;
+    let focus = &prefs.focus;
+    if focus.appearance > 3
+        || focus.backdrop > 3
+        || focus.floating_style > 2
+        || !focus.drawer_width.is_finite()
+        || !(290.0..=480.0).contains(&focus.drawer_width)
+        || !focus.dim.is_finite()
+        || !(0.25..=0.9).contains(&focus.dim)
+        || !focus.floating_opacity.is_finite()
+        || !(0.35..=1.0).contains(&focus.floating_opacity)
+        || !(1..=180).contains(&focus.study_minutes)
+        || !(1..=60).contains(&focus.short_break)
+        || !(1..=120).contains(&focus.long_break)
+        || !(1..=12).contains(&focus.intervals)
+        || data
+            .workspace
+            .cycle
+            .as_ref()
+            .is_some_and(|c| data.pillar(c.subject).is_none())
+        || data.workspace.paused_break.as_ref().is_some_and(|p| {
+            !p.remaining.is_finite()
+                || !p.total.is_finite()
+                || p.remaining < 0.0
+                || p.total < p.remaining
+                || p.total > 86400.0
+        })
+    {
+        return Err("The file contains invalid Focus preferences or recovery state.".into());
+    }
+
     if !matches!(data.version, 1..=DATA_VERSION)
         || !(1..=1440).contains(&settings.focus_minutes)
         || !(1..=1440).contains(&settings.break_minutes)

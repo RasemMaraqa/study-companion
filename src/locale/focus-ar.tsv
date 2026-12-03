@@ -1,0 +1,118 @@
+Plan your day	خطط ليومك
+Organize your intentions	رتّب أولوياتك
+Durations are optional; completion is always your choice.	المدد اختيارية، وإنهاء الدراسة قرارك دائماً.
+Choose your priorities. Durations are optional; completion is always your choice.	اختر أولوياتك. المدد اختيارية، وإنهاء الدراسة قرارك دائماً.
+Choose what you'd like to study. Durations are optional.	اختر ما ترغب بدراسته. تحديد المدد اختياري.
+Today's plan is complete	اكتملت خطة اليوم
+Return whenever you're ready to study again.	عُد عندما تكون مستعداً للدراسة مجدداً.
+Planned time	الوقت المخطط
+Completed	مكتمل
+Daily goal: {}	هدف اليوم: {}
+No daily goal configured	لم يُحدّد هدف يومي
+Session in progress	جلسة قيد الدراسة
+Pause or resume	إيقاف مؤقت أو استئناف
+Start next planned subject	ابدأ المادة التالية في الخطة
+Resume a recovered session	استأنف الجلسة المحفوظة
+Study this subject	ادرس هذه المادة
+Mark subject done	إنهاء دراسة المادة
+Reopen subject	إعادة فتح المادة
+Planned minutes (0 = flexible)	الدقائق المخططة (0 = مدة مرنة)
+Minutes (0 = flexible)	الدقائق (0 = مدة مرنة)
+Move up	تحريك لأعلى
+Move down	تحريك لأسفل
+Remove from today's plan	إزالة من خطة اليوم
+Remove subject	إزالة المادة
+Study this task	ادرس هذه المهمة
+Edit task	تعديل المهمة
+{} studied / {} planned	دُرست {} من أصل {} مخططة
+{} studied · Flexible duration	دُرست {} · مدة مرنة
+{} open tasks · {}	{} مهام مفتوحة · {}
+{} open tasks	{} مهام مفتوحة
+Upcoming deadlines	المواعيد القادمة
+No upcoming deadlines.	لا توجد مواعيد قادمة.
+Show fewer	عرض أقل
+Today's study distribution	توزيع دراسة اليوم
+Today's activity	نشاط اليوم
+No recorded activity today.	لا يوجد نشاط مسجل اليوم.
+View Calendar	عرض التقويم
+Your study sequence	ترتيب الدراسة
+Choose a subject	اختر مادة
+Choose one subject for this session. A task is optional.	اختر مادة واحدة لهذه الجلسة. ربط مهمة اختياري.
+Select a subject to continue.	اختر مادة للمتابعة.
+{} subjects · {} planned	{} مواد · {} مخططة
+Planned duration is separate from your daily goal.	المدة المخططة مستقلة عن هدف الدراسة اليومي.
+Selected	محدد
+Collapse Focus drawer	طي لوحة التركيز
+Expand Focus drawer	فتح لوحة التركيز
+Pause or resume	إيقاف مؤقت أو استئناف
+Remaining	المتبقي
+Rest	راحة
+Time studied	الوقت المدروس
+Break complete. Return when you're ready.	انتهت الاستراحة. عُد عندما تكون مستعداً.
+Extend break by 5m	تمديد الاستراحة 5 دقائق
+End cycle	إنهاء الدورة
+Pomodoro · {} of {} intervals recorded	بومودورو · سُجّلت {} من {} فترات
+Pomodoro	بومودورو
+Configure Pomodoro	إعداد بومودورو
+{}m study · {}m break	{} دقيقة دراسة · {} دقيقة راحة
+Cycle complete	اكتملت الدورة
+Interval saved	حُفظت فترة الدراسة
+Continue when you're ready. Recorded study time has been saved.	تابع عندما تكون مستعداً. حُفظ وقت الدراسة المسجل.
+Next study interval	فترة الدراسة التالية
+Finish cycle	إنهاء الدورة
+Session saved	حُفظت الجلسة
+Reflection (optional)	ملاحظات ختامية (اختياري)
+What did you work on or want to continue later?	ماذا درست وما الذي ترغب بمتابعته لاحقاً؟
+Save reflection	حفظ الملاحظات الختامية
+Continue this subject	متابعة هذه المادة
+Next planned subject	المادة المخططة التالية
+Return to Today	العودة إلى اليوم
+Review notes	مراجعة الملاحظات
+Distraction notes	أفكار لوقت لاحق
+Capture a thought, then return to studying.	سجل الفكرة، ثم عُد إلى الدراسة.
+A thought for later…	فكرة لوقت لاحق…
+Capture note	تسجيل الملاحظة
+Make task	تحويل إلى مهمة
+Delete note	حذف الملاحظة
+Save notes	حفظ الملاحظات
+Notes	ملاحظات
+Hide timer	إخفاء المؤقت
+Show timer	إظهار المؤقت
+Immersive Focus	تركيز بملء الشاشة
+Focus appearance	مظهر التركيز
+Focus experience	تجربة التركيز
+Timer appearance	مظهر المؤقت
+Progress ring	حلقة التقدم
+Digital timer	مؤقت رقمي
+Radial dial	قرص شعاعي
+Timeless	بلا أرقام
+Background	الخلفية
+Neutral	محايدة
+Subject glow	توهج بلون المادة
+Ambient glow	توهج خفيف
+Custom image	صورة مخصصة
+Choose PNG background	اختيار خلفية PNG
+Background dimming	تعتيم الخلفية
+Hide timer digits	إخفاء أرقام المؤقت
+Study interval	فترة الدراسة
+Short break	استراحة قصيرة
+Long break	استراحة طويلة
+Study intervals per cycle	فترات الدراسة في الدورة
+Automatically continue to the next phase	الانتقال تلقائياً إلى المرحلة التالية
+Repeat cycles	تكرار الدورات
+Presentation	طريقة العرض
+Minimal	مختصر جداً
+Compact	مدمج
+Expanded	موسّع
+Opacity	التعتيم
+Always on top	فوق النوافذ دائماً
+Keyboard shortcuts	اختصارات لوحة المفاتيح
+Shortcuts are disabled while typing or editing.	تتعطل الاختصارات أثناء الكتابة أو التحرير.
+Return to Today after saving a session	العودة إلى اليوم بعد حفظ الجلسة
+{} days left	باقي {} أيام
+{} days overdue	متأخرة {} أيام
+Expand subject	توسيع المادة
+Collapse subject	طي المادة
+Review in Focus	مراجعة في شاشة التركيز
+More	المزيد
+Ready for next phase	جاهز للمرحلة التالية

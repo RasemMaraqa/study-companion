@@ -22,6 +22,7 @@ Study Companion runs as a native Windows desktop application. A single applicati
 | --- | --- |
 | `src/main.rs` and `src/app.rs` | Open the profile, start the desktop window, route screens, handle file dialogs, and coordinate saves |
 | `src/dashboard.rs` and `src/activity.rs` | Show the daily plan, study totals by subject, and the interactive calendar for study sessions and breaks |
+| `src/analytics/` | Derive analytics from recorded study spans, cache period summaries, and render four interactive views |
 | `src/workspace.rs` and `src/editors.rs` | Manage pillars, tasks, and linked folders, and edit saved sessions |
 | `src/focus.rs` and `src/timer.rs` | Run stopwatch, countdown, and break timers, handle pause and resume, and recover checkpoints |
 | `src/settings.rs` and `src/widgets.rs` | Manage preferences and apply resolved colors to the shared widgets |
@@ -51,6 +52,17 @@ The database has tables for the profile, pillars, tasks, sessions, breaks, daily
 The focus clock measures elapsed time with Rust’s monotonic `Instant`. Saved active intervals also include wall-clock timestamps so Activity can place them on a timeline and calculate totals across midnight. Pausing closes an active interval. Resuming starts a new one. Recovery uses the last checkpoint, so time between an interruption and reopening is excluded from study time.
 
 Database imports open the source file read-only, validate the records, and require confirmation before replacing the active profile. The storage layer recognizes the current database format and the earlier SQLite schema. On first launch, it also checks for the previous JSON profile when there is no active SQLite database.
+
+## Analytics calculations
+
+Analytics is a read-only view of the live study profile. It indexes positive active spans by local calendar day and distributes their recorded seconds across each overlapped hour in proportion to elapsed time. This preserves saved study duration across midnight, pauses, and local clock changes. The index and its summaries are cached and invalidated after successful profile changes.
+
+- Study time is the sum of recorded active seconds within the selected dates. Each session counts once in a range where it has any recorded activity. A calendar day is active if it contains positive recorded time. A session crossing midnight can appear in both daily buckets and counts once in the period total.
+- Subject shares use the total recorded time for the subjects shown. Time-of-day categories and weekday totals use the local time of each active portion. Session averages, medians, and histogram bins use the portion of each session inside the selected range. Sessions per active day uses the mean of the daily session counts.
+- Average active-day duration uses active days. Active-day share and the calendar-day median include inactive elapsed days in the displayed period. Weekly averages divide by elapsed weeks, including fractional weeks, and monthly averages use elapsed calendar months with each partial month weighted by its elapsed share. Averages are shown after one elapsed unit.
+- Typical start and end use the circular means of the first start and last end grouped by each session's first active date in range. Overnight ends stay with their start date. Both times require at least three start dates and a mean resultant length of at least 0.5.
+- Comparisons match completed calendar days from the start of equivalent periods and exclude the current in-progress day. The earlier period must be covered by the recorded history. Lifetime totals ignore the date filter and respect the subject filter. The cumulative journey includes pre-range activity when zoomed in to a selected period.
+- Goals use the current profile settings and are always shown for all subjects. Past targets are unavailable in the stored profile, so Analytics can show this week's recorded time against current targets and marks historical goal completion as unavailable.
 
 ## Theme definitions
 
@@ -83,3 +95,19 @@ The repository starts with a snapshot of the current source. The earlier WPF imp
 Run `cargo test --locked` on Windows. The tests exercise timer recovery, legacy JSON and SQLite imports, database export and re-import, and daily interest persistence across dates.
 
 For an isolated manual check, set `STUDY_COMPANION_DATA` to a separate folder before starting the app from PowerShell. Test a focus session, pause and resume, close and reopen, and export and import a database there. Build and install the Windows package to verify the Start menu shortcut and uninstall. The installer puts program files under the Windows account’s local Programs directory, while the study database lives in the app’s separate profile directory.
+
+## Today and Focus workflow (2.8)
+
+Today now groups the daily goal, recorded duration, planned duration and explicit completion in one compact overview. Its plan entries expand to show the existing tasks, task completion, optional duration editing and accessible ordering controls. Deadlines include tasks outside the daily plan. The daily allocation bar and activity timeline derive their values from recorded sessions and breaks; a running session contributes its current snapshot without creating another saved record. Daily history is cached and invalidated on successful writes.
+
+`src/experience.rs` provides the resizable application-wide Focus drawer, sidebar session controller, Focus presentation, completion review, notes, appearance and Pomodoro transitions. All five timer representations use the single `StudyApp.clock` or `StudyApp.rest`; presentation state never owns another elapsed counter. The drawer hides on the dedicated Focus screen and in immersive mode, collapses below the available-width threshold, and remembers its visibility and width. The floating viewport supports minimal, compact and expanded presentations, background opacity, always-on-top, and remembered positioning.
+
+`src/study.rs` contains backward-compatible workflow records. Focus preferences are a defaulted object inside the existing preferences JSON. Plan order, session journals, paused-break recovery and Pomodoro cycle state are kept in a single optional `study_workspace` table, created transactionally on save. Older SQLite and JSON profiles default to an empty workspace. JSON and database backups include journals and workflow state. No existing study spans, tasks, goals or subject colors are rewritten by the migration.
+
+Pomodoro study intervals use the same monotonic FocusClock and are saved once under unique session IDs. Study and break transitions are committed before advancing the UI. Manual continuation is the default; automatic continuation and repeating cycles are explicit preferences. Pausing a break closes its recorded interval and persists the remaining duration; resuming creates a new interval so paused time is excluded. Ending a cycle does not complete its subject or task.
+
+Distraction notes remain linked to the session ID through recovery and completion. Captured notes save immediately, edits save after a short debounce, and open drafts flush before a normal application exit. Reflections are optional. Saved notes and reflections can also be reviewed from Calendar session details. Converting a note opens the existing task editor and requires the normal Save task action.
+
+Focus appearance supports a progress ring, digital display, radial dial and timeless display, plus neutral surfaces, subject glow and custom PNG backgrounds with dimming. Background images are referenced by their original local path rather than embedded in backups; a missing image falls back to the neutral surface. Shortcut customization offers a normal and alternate binding for each Focus action. Shortcuts do not run while typing, editing or using a modal. Calendar retains its own F11 expansion binding.
+
+Run `cargo test --locked` for the timing, migration, recovery, ordering and responsive-render checks. The render tests cover English and Arabic in light and dark modes at compact and wide sizes. `cargo run --locked --example workflow_preview` opens a populated disposable profile for visual and interaction testing; it never opens the user's live study profile. The optional plan-template and copy-yesterday extensions remain outside this implementation.

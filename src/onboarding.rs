@@ -56,7 +56,7 @@ const STEPS: [Step; 6] = [
     },
     Step {
         screen: Screen::Activity,
-        icon: Icon::History,
+        icon: Icon::Calendar,
         title: "See where your study time went",
         description: "The calendar shows sessions and breaks. Select a block to see its details.",
         tip: Some("Open Totals to see progress toward your daily and weekly goals."),

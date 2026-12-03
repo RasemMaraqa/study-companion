@@ -1,10 +1,15 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod activity;
+mod analytics;
 mod app;
+mod calendar;
 mod dashboard;
 mod database;
 mod editors;
+mod experience;
+#[cfg(test)]
+mod experience_tests;
 mod focus;
 mod icons;
 mod locale;
@@ -12,6 +17,7 @@ mod model;
 mod onboarding;
 mod settings;
 mod storage;
+mod study;
 mod theme;
 mod theme_settings;
 mod timer;

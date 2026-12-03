@@ -25,7 +25,7 @@ enum Section {
 
 pub struct SettingsDraft {
     timer: Settings,
-    preferences: Preferences,
+    pub(crate) preferences: Preferences,
     section: Section,
     sound_preview_failed: bool,
     theme_editor: Option<Editor>,
@@ -86,6 +86,13 @@ impl StudyApp {
             Section::Focus => self.timer_settings_ui(ui),
             Section::Targets => self.targets_ui(ui),
             Section::Data => self.data_ui(ui),
+        }
+        if section == Section::Focus {
+            ui.add_space(10.0);
+            widgets::card(ui, |ui| {
+                widgets::title(ui, "Focus experience");
+                self.focus_preferences_ui(ui);
+            });
         }
         if section != Section::Data {
             ui.add_space(9.0);

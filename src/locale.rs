@@ -22,6 +22,7 @@ static ARABIC: LazyLock<HashMap<&str, &str>> = LazyLock::new(|| {
     include_str!("locale/ar.tsv")
         .trim_start_matches('\u{feff}')
         .lines()
+        .chain(include_str!("locale/focus-ar.tsv").lines())
         .filter_map(|line| line.split_once('\t'))
         .collect()
 });

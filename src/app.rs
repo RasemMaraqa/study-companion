@@ -11,6 +11,8 @@ use chrono::NaiveDate;
 use eframe::egui::{self, Button, Frame, Key, Margin, Modifiers, Stroke, Ui, Vec2};
 
 use crate::{
+    analytics::AnalyticsState,
+    calendar::CalendarState,
     editors::{Confirmation, Dialog},
     focus::{FocusDraft, WIDE_FOCUS_WIDTH},
     icons::Icon,
@@ -26,17 +28,19 @@ use crate::{
 pub enum Screen {
     Dashboard,
     Activity,
+    Analytics,
     Roadmap,
     Settings,
     Focus,
 }
 
 impl Screen {
-    const NAV: [(Self, Key, &'static str); 5] = [
+    const NAV: [(Self, Key, &'static str); 6] = [
         (Self::Dashboard, Key::Num1, "Ctrl+1"),
         (Self::Focus, Key::F, "Ctrl+F"),
         (Self::Roadmap, Key::Num4, "Ctrl+4"),
         (Self::Activity, Key::Num2, "Ctrl+2"),
+        (Self::Analytics, Key::Num6, "Ctrl+6"),
         (Self::Settings, Key::Num5, "Ctrl+5"),
     ];
 
@@ -45,7 +49,8 @@ impl Screen {
             Self::Dashboard => Icon::Calendar,
             Self::Focus => Icon::Timer,
             Self::Roadmap => Icon::Book,
-            Self::Activity => Icon::History,
+            Self::Activity => Icon::Calendar,
+            Self::Analytics => Icon::Chart,
             Self::Settings => Icon::Settings,
         }
     }
@@ -53,7 +58,8 @@ impl Screen {
     fn label(self) -> &'static str {
         match self {
             Self::Dashboard => "Today",
-            Self::Activity => "Study history",
+            Self::Activity => "Calendar",
+            Self::Analytics => "Analytics",
             Self::Roadmap => "Subjects",
             Self::Settings => "Settings",
             Self::Focus => "Focus",
@@ -90,6 +96,7 @@ struct FileJob {
 }
 
 pub struct StudyApp {
+    pub experience: crate::experience::Experience,
     pub store: Store,
     pub data: Data,
     pub screen: Screen,
@@ -100,8 +107,9 @@ pub struct StudyApp {
     pub archived_pillars: bool,
     pub activity_day: NaiveDate,
     pub activity_filter: HashSet<Id>,
-    pub activity_totals: bool,
+    pub analytics: AnalyticsState,
     pub activity_search: String,
+    pub calendar: CalendarState,
     pub focus: FocusDraft,
     pub focus_only: bool,
     pub floating_timer: bool,
@@ -124,7 +132,11 @@ impl StudyApp {
         widgets::set_typefaces(ctx);
         widgets::appearance(ctx, &data.preferences);
         let rest = if data.pending.is_none() {
-            BreakClock::recover(&data.breaks)
+            data.workspace
+                .paused_break
+                .as_ref()
+                .map(|p| BreakClock::paused(p.entry.clone(), p.remaining, p.total))
+                .or_else(|| BreakClock::recover(&data.breaks))
         } else {
             None
         };
@@ -139,10 +151,15 @@ impl StudyApp {
             data.preferences.home_page.into()
         };
         let mut app = Self {
+            experience: crate::experience::Experience::default(),
             focus: FocusDraft::new(&data),
             focus_only: false,
             floating_timer: false,
-            floating_timer_position: None,
+            floating_timer_position: data
+                .preferences
+                .focus
+                .floating_position
+                .map(|p| egui::pos2(p[0], p[1])),
             break_selected: false,
             settings: SettingsDraft::from(&data),
             tour,
@@ -157,8 +174,9 @@ impl StudyApp {
             archived_pillars: false,
             activity_day: model::today(),
             activity_filter: HashSet::new(),
-            activity_totals: false,
+            analytics: AnalyticsState::default(),
             activity_search: String::new(),
+            calendar: CalendarState::default(),
             clock: None,
             rest,
             finish_message: None,
@@ -175,6 +193,9 @@ impl StudyApp {
 
     pub fn go(&mut self, screen: Screen) {
         self.screen = screen;
+        if screen != Screen::Activity {
+            self.calendar.expanded = false;
+        }
         if screen != Screen::Focus {
             self.focus_only = false;
         }
@@ -222,6 +243,8 @@ impl StudyApp {
         match self.store.save(&data) {
             Ok(()) => {
                 self.data = data;
+                self.analytics.invalidate();
+                self.experience.daily = None;
                 true
             }
             Err(error) => {
@@ -289,6 +312,7 @@ impl StudyApp {
             self.error("Study for a moment before saving the session.");
             return;
         }
+        let saved_id = session.id;
         let result = locale::message(
             "{} logged for {}",
             &[
@@ -297,19 +321,29 @@ impl StudyApp {
             ],
         );
         if self.commit(|data| {
-            data.sessions.push(session);
+            if !data.sessions.iter().any(|s| s.id == session.id) {
+                data.sessions.push(session.clone());
+            }
             data.pending = None;
+            data.workspace.cycle = None;
         }) {
+            self.experience.completion = Some(saved_id);
+            self.experience.reflection = self
+                .data
+                .workspace
+                .journal
+                .get(&saved_id)
+                .map(|j| j.reflection.clone())
+                .unwrap_or_default();
             self.clock = None;
             self.checkpoint_failed = false;
             self.focus.intention.clear();
             self.activity_day = model::today();
-            if self.data.preferences.offer_break {
-                self.break_minutes = self.data.settings.break_minutes;
-                self.finish_message = Some(result);
-                self.break_selected = true;
+            self.notice(result);
+            if self.data.preferences.focus.return_to_today {
+                self.go(Screen::Dashboard);
             } else {
-                self.notice(result);
+                self.go(Screen::Focus);
             }
         }
     }
@@ -532,9 +566,11 @@ impl StudyApp {
         self.completed_tasks = false;
         self.archived_pillars = false;
         self.activity_filter.clear();
-        self.activity_totals = false;
+        self.analytics = AnalyticsState::default();
         self.activity_search.clear();
+        self.calendar = CalendarState::default();
         self.activity_day = model::today();
+        self.experience = crate::experience::Experience::default();
         self.settings = SettingsDraft::from(&self.data);
         self.focus = FocusDraft::new(&self.data);
         widgets::appearance(ctx, &self.data.preferences);
@@ -615,46 +651,41 @@ impl StudyApp {
                 self.go(screen);
             }
         }
-        let timer_status = if let Some(clock) = &self.clock {
-            Some(format!(
-                "{} · {}",
-                if clock.running() {
-                    locale::translate("Studying")
-                } else {
-                    locale::translate("Paused")
-                },
-                model::clock(clock.seconds())
-            ))
-        } else if let Some(rest) = &self.rest {
-            Some(if rest.remaining() > 0.0 {
-                locale::message("Break · {}", &[&(model::clock(rest.remaining().ceil()))])
-            } else {
-                "Break complete".into()
-            })
-        } else if self.data.pending.is_some() {
-            Some("Session to recover".into())
-        } else {
-            None
-        };
-        if let Some(status) = timer_status {
-            ui.add_space(16.0);
-            ui.horizontal(|ui| {
-                ui.add_space(12.0);
-                ui.label(locale::rich(status).color(ink).small());
-            });
-            if self.screen != Screen::Focus {
-                self.floating_timer_button(ui);
-            }
-        }
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
+        if self.experience.notes_open || self.experience.appearance_open {
+            if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+                if self.experience.notes_open {
+                    if self.flush_notes() {
+                        self.experience.notes_open = false;
+                    }
+                } else {
+                    self.experience.appearance_open = false;
+                }
+            }
+            return;
+        }
+        if ctx.wants_keyboard_input() {
+            return;
+        }
         if self.dialog.is_some() || self.file_job.is_some() || self.in_welcome_tour() {
             return;
         }
         if self.focus_only && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
         {
-            self.focus_only = false;
+            self.set_immersive(ctx, false);
+        }
+        if self.screen == Screen::Activity {
+            if ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::F11)) {
+                self.calendar.expanded = !self.calendar.expanded;
+            }
+            if self.calendar.expanded
+                && !egui::Popup::is_any_open(ctx)
+                && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape))
+            {
+                self.calendar.expanded = false;
+            }
         }
         if ctx.input_mut(|input| input.consume_key(Modifiers::CTRL, Key::Num3)) {
             self.go(Screen::Roadmap);
@@ -670,6 +701,7 @@ impl StudyApp {
         match self.screen {
             Screen::Dashboard => self.dashboard_ui(ui),
             Screen::Activity => self.activity_ui(ui),
+            Screen::Analytics => self.analytics_ui(ui),
             Screen::Roadmap => self.roadmap_ui(ui),
             Screen::Settings => self.settings_ui(ui),
             Screen::Focus => self.focus_ui(ui),
@@ -694,16 +726,35 @@ impl eframe::App for StudyApp {
         self.file_picker = rfd::FileDialog::new().set_parent(frame);
         self.poll_file();
         self.tick_timers(ctx);
+        if self.file_job.is_none() {
+            self.focus_shortcuts(ctx);
+        }
         self.shortcuts(ctx);
-        if ctx.input(|input| input.viewport().close_requested()) && !self.checkpoint() {
+        if self.experience.immersive_sent != self.focus_only {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.focus_only));
+            self.experience.immersive_sent = self.focus_only;
+        }
+        ctx.data_mut(|d| {
+            d.insert_temp(
+                egui::Id::new("focus-appearance"),
+                self.data.preferences.focus.clone(),
+            )
+        });
+        if ctx.input(|input| input.viewport().close_requested())
+            && (!self.flush_notes() || !self.checkpoint())
+        {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.error("The timer checkpoint could not be saved. Check that your local data folder is writable.");
         }
         let window_width = ctx.content_rect().width();
-        let navigation_width = (window_width * 0.164).clamp(166.0, 226.0);
-        let gutter = (window_width * 0.024).clamp(16.0, 42.0) as i8;
+        let expanded = self.screen == Screen::Activity && self.calendar.expanded;
+        let expansion =
+            ctx.animate_bool_with_time(egui::Id::new("calendar-expansion"), expanded, 0.18);
+        let navigation_width = (window_width * 0.164).clamp(166.0, 226.0) * (1.0 - expansion);
+        let gutter = egui::lerp((window_width * 0.024).clamp(16.0, 42.0)..=12.0, expansion) as i8;
         let tour_active = self.in_welcome_tour();
-        if !self.focus_only {
+        if !self.focus_only && navigation_width >= 1.0 {
+            let rail_margin = (14.0 * (1.0 - expansion)) as i8;
             navigation
                 .resizable(false)
                 .exact_width(navigation_width)
@@ -715,15 +766,23 @@ impl eframe::App for StudyApp {
                         )
                         .navigation
                         .fill))
-                        .inner_margin(Margin::symmetric(14, 19)),
+                        .inner_margin(Margin::symmetric(rail_margin, 19)),
                 )
                 .show(ctx, |ui| {
+                    if expansion > 0.0 {
+                        return;
+                    }
                     if tour_active {
                         ui.visuals_mut().disabled_alpha = 0.78;
                     }
                     ui.add_enabled_ui(
                         self.file_job.is_none() && self.dialog.is_none() && !tour_active,
                         |ui| {
+                            if self.screen != Screen::Focus && self.focus_available() {
+                                egui::TopBottomPanel::bottom("sidebar-session")
+                                    .frame(Frame::NONE)
+                                    .show_inside(ui, |ui| self.mini_timer(ui));
+                            }
                             egui::ScrollArea::vertical()
                                 .id_salt("sidebar-scroll")
                                 .auto_shrink([false, false])
@@ -732,6 +791,7 @@ impl eframe::App for StudyApp {
                     );
                 });
         }
+        self.focus_drawer(ctx);
         egui::CentralPanel::default()
             .frame(
                 Frame::central_panel(&ctx.style())
@@ -745,6 +805,15 @@ impl eframe::App for StudyApp {
                 let enabled = self.file_job.is_none() && self.dialog.is_none() && !tour_active;
                 if tour_active {
                     ui.visuals_mut().disabled_alpha = 0.78;
+                }
+                if expanded {
+                    ui.add_enabled_ui(enabled, |ui| {
+                        ui.with_layout(egui::Layout::top_down(locale::align()), |ui| {
+                            ui.set_width(ui.available_width());
+                            self.activity_calendar(ui);
+                        });
+                    });
+                    return;
                 }
                 egui::ScrollArea::vertical()
                     .id_salt(("page", self.screen.label()))
@@ -760,7 +829,7 @@ impl eframe::App for StudyApp {
                                 760.0
                             }
                             Screen::Focus => 1280.0,
-                            Screen::Activity => 1580.0,
+                            Screen::Activity | Screen::Analytics => 1580.0,
                             Screen::Settings => 1080.0,
                             _ => 1330.0,
                         };
@@ -786,6 +855,7 @@ impl eframe::App for StudyApp {
                         }
                     });
             });
+        self.focus_overlays(ctx);
         self.show_dialog(ctx);
         self.show_floating_timer(ctx, self.dialog.is_none() && self.file_job.is_none());
         if let Some((message, error, shown)) = &self.toast {
@@ -822,6 +892,10 @@ impl eframe::App for StudyApp {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.flush_notes();
+        if self.floating_timer {
+            self.toggle_floating_timer();
+        }
         self.checkpoint();
     }
 }

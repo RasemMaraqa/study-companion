@@ -98,8 +98,9 @@ impl FocusClock {
 
 pub struct BreakClock {
     pub entry: StudyBreak,
-    started: Instant,
+    started: Option<Instant>,
     remaining_at_start: f64,
+    total: f64,
     pub alerted: bool,
 }
 
@@ -117,14 +118,39 @@ impl BreakClock {
     pub fn new(entry: StudyBreak) -> Self {
         Self {
             remaining_at_start: seconds_between(now().max(entry.start), entry.end),
+            total: seconds_between(entry.start, entry.end),
             entry,
-            started: Instant::now(),
+            started: Some(Instant::now()),
             alerted: false,
         }
     }
 
     pub fn remaining(&self) -> f64 {
-        (self.remaining_at_start - self.started.elapsed().as_secs_f64()).max(0.0)
+        (self.remaining_at_start
+            - self
+                .started
+                .map_or(0.0, |started| started.elapsed().as_secs_f64()))
+        .max(0.0)
+    }
+
+    pub fn running(&self) -> bool {
+        self.started.is_some()
+    }
+    pub fn total(&self) -> f64 {
+        self.total
+    }
+    pub fn pause(&mut self) {
+        self.remaining_at_start = self.remaining();
+        self.started = None;
+    }
+    pub fn paused(entry: StudyBreak, remaining: f64, total: f64) -> Self {
+        Self {
+            entry,
+            started: None,
+            remaining_at_start: remaining,
+            total,
+            alerted: false,
+        }
     }
 }
 

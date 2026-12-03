@@ -1,338 +1,836 @@
-use crate::locale;
-
-use chrono::NaiveDate;
-use eframe::egui::{Frame, Margin, Stroke, Ui, Vec2};
-
 use crate::{
     app::{Screen, StudyApp},
     editors::{Dialog, SubjectPickerFor},
+    experience::time_label,
     icons::{self, Icon},
-    model::{self, DailyInterest},
-    theme::Feature,
-    widgets::{self, FEATURE_RADIUS, rgb},
+    locale,
+    model::{self, Id, TaskStatus},
+    study, widgets,
 };
+use chrono::NaiveDate;
+use eframe::egui::{self, Color32, FontId, Ui, vec2};
+use std::collections::HashMap;
 
 impl StudyApp {
     pub fn dashboard_ui(&mut self, ui: &mut Ui) {
         let today = model::today();
         widgets::heading(ui, "Today", &locale::date(today, "%A, %B %-d"));
-        let has_subjects = self.data.pillars.iter().any(|p| !p.archived);
-        let show_plan = has_subjects || self.in_welcome_tour();
-        self.focus_card(ui, today, has_subjects);
-        ui.add_space(10.0);
-
-        if show_plan && ui.available_width() >= 640.0 {
-            ui.columns(2, |cols| {
-                let plan_column = usize::from(locale::rtl());
-                self.plan_ui(&mut cols[plan_column], today);
-                self.progress_ui(&mut cols[1 - plan_column], today);
-            });
-        } else {
-            if show_plan {
-                self.plan_ui(ui, today);
-                ui.add_space(10.0);
-            }
-            if has_subjects || !self.data.sessions.is_empty() {
-                self.progress_ui(ui, today);
-            }
+        if self
+            .experience
+            .daily
+            .as_ref()
+            .is_none_or(|(day, _)| *day != today)
+        {
+            let totals = self
+                .data
+                .subject_totals(Some(model::day_range(today)))
+                .into_iter()
+                .map(|(p, s)| (p.id, s))
+                .collect();
+            let (start, end) = model::day_range(today);
+            self.experience.timeline_sessions = self
+                .data
+                .sessions
+                .iter()
+                .filter(|s| s.between(start, end) > 0.0)
+                .cloned()
+                .collect();
+            self.experience.daily = Some((today, totals));
         }
-    }
-
-    fn focus_card(&mut self, ui: &mut Ui, today: NaiveDate, has_subjects: bool) {
-        let colors = widgets::colors(ui).study;
-        let width = ui.available_width();
-        let show_art = width >= 465.0;
-        let next = if self.clock.is_none() && self.rest.is_none() && self.data.pending.is_none() {
-            self.data.daily_interests.get(&today).and_then(|entries| {
-                entries
-                    .iter()
-                    .filter(|(_, entry)| entry.selected && !entry.done)
-                    .filter_map(|(&id, entry)| {
-                        self.data
-                            .pillar(id)
-                            .filter(|p| !p.archived)
-                            .map(|pillar| (pillar, entry.planned_minutes))
-                    })
-                    .min_by_key(|(pillar, _)| pillar.name.to_lowercase())
-                    .map(|(pillar, minutes)| (pillar.id, pillar.name.clone(), minutes))
-            })
-        } else {
-            None
-        };
-        let (title, detail, action) = if let Some(clock) = &self.clock {
-            (
-                if clock.running() {
-                    "You’re studying"
-                } else {
-                    "Session paused"
-                },
-                locale::message(
-                    "{} · {} studied",
-                    &[
-                        &(self.data.pillar_name(clock.pending.session.pillar_id)),
-                        &(model::clock(clock.seconds())),
-                    ],
-                ),
-                "Return to timer",
-            )
-        } else if self.data.pending.is_some() {
-            (
-                "Pick up where you left off",
-                "Your last session is ready to resume.".into(),
-                "Open saved session",
-            )
-        } else if let Some(rest) = &self.rest {
-            (
-                if rest.remaining() > 0.0 {
-                    "Take a breather"
-                } else {
-                    "Break complete"
-                },
-                if rest.remaining() > 0.0 {
-                    locale::message("{} remaining", &[&(model::clock(rest.remaining().ceil()))])
-                } else {
-                    "Return when you’re ready to study again.".into()
-                },
-                if rest.remaining() > 0.0 {
-                    "Return to break"
-                } else {
-                    "Open Focus"
-                },
-            )
-        } else if let Some((_, subject, minutes)) = &next {
-            (
-                subject.as_str(),
-                if *minutes > 0 {
-                    locale::message(
-                        "Up next in your study plan · {} planned",
-                        &[&(model::duration(f64::from(*minutes) * 60.0))],
-                    )
-                } else {
-                    "Up next in your study plan".into()
-                },
-                "Open in Focus",
-            )
-        } else if has_subjects {
-            (
-                "Ready for a study session?",
-                "Pick a subject and start the timer when you’re ready.".into(),
-                "Set up a session",
-            )
-        } else {
-            (
-                "What are you studying?",
-                "Add a class, project, or topic to start planning and tracking your study time."
-                    .into(),
-                "Add your first subject",
-            )
-        };
-        Frame::new()
-            .fill(rgb(colors.surface))
-            .corner_radius(FEATURE_RADIUS)
-            .inner_margin(Margin::symmetric(24, 20))
-            .show(ui, |ui| {
-                ui.visuals_mut().window_fill = rgb(colors.surface);
-                let width = (width - 48.0).max(0.0);
-                ui.set_min_width(width);
-                ui.set_min_height(126.0);
-                let text_width = if show_art { width - 154.0 } else { width };
-                ui.allocate_ui_with_layout(
-                    eframe::egui::vec2(text_width, 0.0),
-                    eframe::egui::Layout::top_down(locale::align()),
-                    |ui| {
-                        ui.set_max_width(text_width);
-                        ui.label(
-                            locale::rich(title)
-                                .size(27.0)
-                                .color(rgb(colors.text))
-                                .strong(),
-                        );
-                        ui.label(locale::rich(detail).color(rgb(colors.muted)));
-                        ui.add_space(6.0);
-                        let icon = if has_subjects
-                            || self.clock.is_some()
-                            || self.rest.is_some()
-                            || self.data.pending.is_some()
-                        {
-                            Icon::Play
-                        } else {
-                            Icon::Add
-                        };
-                        if widgets::primary_icon(ui, icon, action).clicked() {
-                            if !has_subjects
-                                && self.data.pending.is_none()
-                                && self.clock.is_none()
-                                && self.rest.is_none()
-                            {
-                                self.dialog = Some(Dialog::pillar(
-                                    None,
-                                    Screen::Dashboard,
-                                    self.data.pillars.len(),
-                                ));
-                            } else if let Some((id, _, minutes)) = &next {
-                                self.focus_plan(*id, *minutes);
-                            } else {
-                                self.go(Screen::Focus);
-                            }
-                        }
-                    },
-                );
-                if show_art {
-                    let rect = ui.min_rect();
-                    let center = if locale::rtl() {
-                        rect.left_center() + Vec2::new(68.0, 0.0)
-                    } else {
-                        rect.right_center() - Vec2::new(68.0, 0.0)
-                    };
-                    draw_open_book(ui, center, colors);
-                }
-            });
-    }
-
-    fn plan_ui(&mut self, ui: &mut Ui, day: NaiveDate) {
-        let mut pillars: Vec<_> = self.data.pillars.iter().filter(|p| !p.archived).collect();
-        pillars.sort_by_key(|pillar| pillar.name.to_lowercase());
-        let interests = self.data.daily_interests.get(&day);
-        let mut selected: Vec<_> = pillars
-            .iter()
-            .filter_map(|&pillar| {
-                interests
-                    .and_then(|entries| entries.get(&pillar.id))
-                    .filter(|interest| interest.selected)
-                    .map(|interest| (pillar, *interest))
-            })
-            .collect();
-        selected.sort_by_key(|(_, entry)| entry.done);
-
-        let mut update = None;
-        let mut focus = None;
-        let mut plan_time = None;
-        let mut choose = false;
-        widgets::card(ui, |ui| {
-            widgets::title(ui, "Study plan");
-            if selected.is_empty() {
-                ui.label(locale::rich("What would you like to study today?").weak());
+        let mut totals = self.experience.daily.as_ref().unwrap().1.clone();
+        if let Some(clock) = &self.clock {
+            let session = clock.snapshot().session;
+            let (start, end) = model::day_range(today);
+            *totals.entry(session.pillar_id).or_default() += session.between(start, end);
+        }
+        let order = study::plan(&self.data, today);
+        self.daily_overview(ui, today, &order, &totals);
+        ui.add_space(12.0);
+        self.session_launcher(ui, &order);
+        ui.add_space(12.0);
+        widgets::adaptive_panels(ui, 820.0, 0.61, |ui, left| {
+            if left {
+                self.plan_ui(ui, today, &order, &totals);
             } else {
-                let done = selected.iter().filter(|(_, entry)| entry.done).count();
-                let planned: f64 = selected
-                    .iter()
-                    .map(|(_, entry)| f64::from(entry.planned_minutes) * 60.0)
-                    .sum();
-                let status = if planned > 0.0 {
-                    locale::message(
-                        "{} of {} finished · {} planned",
-                        &[&(done), &(selected.len()), &(model::duration(planned))],
-                    )
-                } else {
-                    locale::message("{} of {} finished", &[&(done), &(selected.len())])
-                };
-                ui.label(locale::rich(status).weak());
+                self.deadlines_ui(ui, today);
             }
-            for (pillar, entry) in &selected {
-                ui.push_id(pillar.id, |ui| {
-                    ui.separator();
-                    locale::row(ui, true, |ui| {
-                        widgets::subject_dot(ui, pillar);
-                        if icons::action(ui, Icon::Play, &pillar.name)
-                            .on_hover_text(locale::text("Open this subject in Focus"))
-                            .clicked()
-                        {
-                            focus = Some((pillar.id, entry.planned_minutes));
-                        }
-                        let change_time = if entry.planned_minutes == 0 {
-                            icons::action(ui, Icon::Timer, "Set time").on_hover_text(locale::text(
-                                locale::message("Set time for {}", &[&pillar.name]),
-                            ))
+        });
+        ui.add_space(12.0);
+        widgets::adaptive_panels(ui, 780.0, 0.5, |ui, left| {
+            if left {
+                self.daily_distribution(ui, &totals);
+            } else {
+                self.today_timeline(ui, today);
+            }
+        });
+    }
+
+    fn daily_overview(&self, ui: &mut Ui, day: NaiveDate, order: &[Id], totals: &HashMap<Id, f64>) {
+        let actual: f64 = totals.values().sum();
+        let actual = if actual > 0.0 { actual } else { 0.0 };
+        let goal = f64::from(self.data.settings.day_minutes[model::day_index(day)]) * 60.0;
+        let planned: f64 = order
+            .iter()
+            .map(|id| f64::from(self.data.daily_interests[&day][id].planned_minutes) * 60.0)
+            .sum();
+        let completed = order
+            .iter()
+            .filter(|id| self.data.daily_interests[&day][id].done)
+            .count();
+        widgets::card(ui, |ui| {
+            widgets::adaptive_panels(ui, 680.0, 0.56, |ui, left| {
+                if left {
+                    ui.horizontal(|ui| {
+                        let (rect, _) =
+                            ui.allocate_exact_size(vec2(92.0, 92.0), egui::Sense::hover());
+                        let center = rect.center();
+                        let accent = widgets::accent(ui);
+                        ui.painter().circle_stroke(
+                            center,
+                            37.0,
+                            egui::Stroke::new(7.0_f32, widgets::rgb(widgets::colors(ui).border)),
+                        );
+                        let fraction = if goal > 0.0 {
+                            (actual / goal).clamp(0.0, 1.0)
                         } else {
-                            icons::action(
-                                ui,
-                                Icon::Timer,
-                                model::duration(f64::from(entry.planned_minutes) * 60.0),
-                            )
-                            .on_hover_text(locale::text(
-                                locale::message("Edit planned time for {}", &[&(pillar.name)]),
-                            ))
+                            0.0
                         };
-                        if change_time.clicked() {
-                            plan_time = Some((pillar.id, entry.planned_minutes));
-                        }
-                        let (icon, label) = if entry.done {
-                            (
-                                Icon::Undo,
-                                locale::message("Undo completion for {}", &[&(pillar.name)]),
-                            )
-                        } else {
-                            (
-                                Icon::Done,
-                                locale::message("Mark {} done", &[&(pillar.name)]),
-                            )
-                        };
-                        if icons::only(ui, icon, &label).clicked() {
-                            update = Some((
-                                pillar.id,
-                                DailyInterest {
-                                    done: !entry.done,
-                                    ..*entry
-                                },
+                        if fraction > 0.0 {
+                            let points = (0..=80)
+                                .map(|i| {
+                                    let a = -std::f32::consts::FRAC_PI_2
+                                        + std::f32::consts::TAU * fraction as f32 * i as f32 / 80.0;
+                                    center + vec2(a.cos(), a.sin()) * 37.0
+                                })
+                                .collect();
+                            ui.painter().add(egui::Shape::line(
+                                points,
+                                egui::Stroke::new(7.0_f32, accent),
                             ));
                         }
-                        if entry.done {
-                            ui.label(locale::rich("Done").small().weak());
+                        ui.painter().text(
+                            center - vec2(0.0, 5.0),
+                            egui::Align2::CENTER_CENTER,
+                            if goal > 0.0 {
+                                format!("{:.0}%", actual / goal * 100.0)
+                            } else {
+                                "—".into()
+                            },
+                            FontId::proportional(22.0),
+                            ui.visuals().text_color(),
+                        );
+                        ui.painter().text(
+                            center + vec2(0.0, 16.0),
+                            egui::Align2::CENTER_CENTER,
+                            locale::text("Daily goal"),
+                            FontId::proportional(10.0),
+                            ui.visuals().weak_text_color(),
+                        );
+                        ui.vertical(|ui| {
+                            ui.label(locale::rich("Today's study time").small().weak());
+                            ui.label(locale::rich(model::duration(actual)).size(28.0).strong());
+                            let status = if goal == 0.0 {
+                                locale::text("No daily goal configured")
+                            } else if actual > goal {
+                                locale::message(
+                                    "{} beyond goal",
+                                    &[&model::duration(actual - goal)],
+                                )
+                            } else if actual >= goal {
+                                locale::text("Goal reached")
+                            } else {
+                                locale::message("{} remaining", &[&model::duration(goal - actual)])
+                            };
+                            ui.label(locale::rich(status).small());
+                            if goal > 0.0 {
+                                ui.label(
+                                    locale::rich(locale::message(
+                                        "Daily goal: {}",
+                                        &[&model::duration(goal)],
+                                    ))
+                                    .small()
+                                    .weak(),
+                                );
+                            }
+                        });
+                    });
+                } else {
+                    let values = [
+                        ("Planned time", model::duration(planned)),
+                        ("Completed", format!("{} / {}", completed, order.len())),
+                        ("Subjects", order.len().to_string()),
+                    ];
+                    ui.columns(3, |columns| {
+                        for (i, (label, value)) in values.iter().enumerate() {
+                            let j = if locale::rtl() { 2 - i } else { i };
+                            columns[j].label(locale::rich(*label).small().weak());
+                            columns[j].label(locale::rich(value).size(22.0).strong());
                         }
                     });
+                }
+            });
+        });
+    }
+
+    fn session_launcher(&mut self, ui: &mut Ui, order: &[Id]) {
+        widgets::card(ui, |ui| {
+            if self.clock.is_some() || self.rest.is_some() {
+                let (title, name, task, time) = if let Some(clock) = &self.clock {
+                    let r = clock.reading();
+                    (
+                        if r.running {
+                            "Session in progress"
+                        } else {
+                            "Session paused"
+                        },
+                        self.data
+                            .pillar_name(clock.pending.session.pillar_id)
+                            .to_owned(),
+                        if !clock.pending.session.intention.is_empty() {
+                            clock.pending.session.intention.clone()
+                        } else {
+                            self.data.task_name(&clock.pending.session).to_owned()
+                        },
+                        if self.data.preferences.focus.hide_digits {
+                            locale::text("Focus")
+                        } else {
+                            crate::focus::timer_digits(r.displayed_seconds(), r.target)
+                        },
+                    )
+                } else {
+                    let rest = self.rest.as_ref().unwrap();
+                    (
+                        if rest.remaining() > 0.0 {
+                            "Rest time"
+                        } else {
+                            "Break complete"
+                        },
+                        locale::text("Break"),
+                        String::new(),
+                        model::clock(rest.remaining().ceil()),
+                    )
+                };
+                ui.label(
+                    locale::rich(title)
+                        .small()
+                        .strong()
+                        .color(self.active_accent(ui)),
+                );
+                locale::row(ui, true, |ui| {
+                    ui.label(locale::rich(name).heading().size(24.0).strong());
+                    ui.label(egui::RichText::new(time).monospace().size(30.0));
+                });
+                if !task.is_empty() {
+                    ui.label(locale::user_text(task));
+                }
+                locale::row(ui, true, |ui| {
+                    if icons::action(ui, Icon::Pause, "Pause or resume").clicked() {
+                        self.toggle_focus_pause();
+                    }
+                    if icons::action(ui, Icon::Stop, "Finish session").clicked() {
+                        self.finish_active();
+                    }
+                    if widgets::primary_icon(ui, Icon::Open, "Open Focus").clicked() {
+                        if ui.ctx().content_rect().width() >= 1120.0 {
+                            self.commit(|d| d.preferences.focus.drawer_visible = true);
+                        } else {
+                            self.go(Screen::Focus);
+                        }
+                    }
+                });
+            } else if self.data.pending.is_some() {
+                widgets::title(ui, "Pick up where you left off");
+                ui.label(locale::text("Your last session is ready to resume."));
+                if widgets::primary_icon(ui, Icon::Play, "Resume a recovered session").clicked() {
+                    self.go(Screen::Focus);
+                }
+            } else if self.data.workspace.cycle.is_some() {
+                self.cycle_transition_ui(ui);
+            } else if let Some(next) = study::next_subject(&self.data) {
+                ui.label(locale::rich("Up next in your study plan").small().weak());
+                ui.label(locale::rich(self.data.pillar_name(next)).heading().strong());
+                if widgets::primary_icon(ui, Icon::Play, "Start next planned subject").clicked() {
+                    self.focus_plan(
+                        next,
+                        self.data.daily_interests[&model::today()][&next].planned_minutes,
+                    );
+                }
+            } else if self.data.pillars.iter().all(|p| p.archived) {
+                widgets::title(ui, "What are you studying?");
+                if widgets::primary_icon(ui, Icon::Add, "Add your first subject").clicked() {
+                    self.dialog = Some(Dialog::pillar(
+                        None,
+                        Screen::Dashboard,
+                        self.data.pillars.len(),
+                    ));
+                }
+            } else {
+                widgets::title(
+                    ui,
+                    if order.is_empty() {
+                        "Organize your intentions"
+                    } else {
+                        "Today's plan is complete"
+                    },
+                );
+                ui.label(
+                    locale::rich(if order.is_empty() {
+                        "Choose what you'd like to study. Durations are optional."
+                    } else {
+                        "Return whenever you're ready to study again."
+                    })
+                    .weak(),
+                );
+                locale::row(ui, true, |ui| {
+                    if widgets::primary_icon(ui, Icon::Plan, "Plan your day").clicked() {
+                        self.dialog = Some(Dialog::subjects(
+                            SubjectPickerFor::Plan(model::today()),
+                            order.iter().copied().collect(),
+                        ));
+                    }
+                    if icons::action(ui, Icon::Play, "Set up a session").clicked() {
+                        self.go(Screen::Focus);
+                    }
                 });
             }
-            choose = icons::action(ui, Icon::Plan, "Choose subjects").clicked();
         });
-        if choose {
-            let ids = selected.iter().map(|(pillar, _)| pillar.id).collect();
-            self.dialog = Some(Dialog::subjects(SubjectPickerFor::Plan(day), ids));
-        }
-        if let Some((id, interest)) = update {
-            self.set_interest(day, id, interest);
-        }
-        if let Some((id, minutes)) = focus {
-            self.focus_plan(id, minutes);
-        }
-        if let Some((subject, minutes)) = plan_time {
-            self.dialog = Some(Dialog::PlanTime {
-                day,
-                subject,
-                minutes,
-            });
-        }
     }
 
-    fn progress_ui(&self, ui: &mut Ui, today: NaiveDate) {
+    fn plan_ui(&mut self, ui: &mut Ui, day: NaiveDate, order: &[Id], totals: &HashMap<Id, f64>) {
         widgets::card(ui, |ui| {
-            widgets::title(ui, "Study time by subject");
-            widgets::target(
-                ui,
-                "Today",
-                self.data.day_total(today),
-                self.data.settings.day_minutes[model::day_index(today)],
-            );
-            widgets::subject_totals(
-                ui,
-                self.data.subject_totals(Some(model::day_range(today))),
-                "No study time logged today.",
-            );
+            locale::row(ui, true, |ui| {
+                widgets::title(ui, "Study plan");
+                if icons::action(ui, Icon::Add, "Add subjects").clicked() {
+                    self.dialog = Some(Dialog::subjects(
+                        SubjectPickerFor::Plan(day),
+                        order.iter().copied().collect(),
+                    ));
+                }
+            });
+            if order.is_empty() {
+                ui.label(locale::rich("What would you like to study today?").weak());
+            }
+            for (position, &id) in order.iter().enumerate() {
+                let Some(pillar) = self.data.pillar(id).cloned() else {
+                    continue;
+                };
+                let entry = self.data.daily_interests[&day][&id];
+                let actual = totals.get(&id).copied().unwrap_or(0.0);
+                let tasks: Vec<_> = self
+                    .data
+                    .tasks
+                    .iter()
+                    .filter(|t| t.pillar_id == id)
+                    .cloned()
+                    .collect();
+                let open = tasks
+                    .iter()
+                    .filter(|t| t.status != TaskStatus::Completed)
+                    .count();
+                ui.push_id(id, |ui| {
+                    ui.add_space(7.0);
+                    let expanded = self.experience.expanded.contains(&id);
+                    egui::Frame::new()
+                        .fill(widgets::rgb(widgets::colors(ui).field))
+                        .stroke(egui::Stroke::new(
+                            1.0_f32,
+                            if self
+                                .clock
+                                .as_ref()
+                                .is_some_and(|c| c.pending.session.pillar_id == id)
+                            {
+                                widgets::pillar_color(&pillar)
+                            } else {
+                                widgets::rgb(widgets::colors(ui).border)
+                            },
+                        ))
+                        .corner_radius(widgets::CONTROL_RADIUS)
+                        .inner_margin(12)
+                        .show(ui, |ui| {
+                            ui.set_min_width((ui.available_width() - 1.0).max(0.0));
+                            locale::row(ui, true, |ui| {
+                                if icons::only(
+                                    ui,
+                                    if expanded { Icon::Previous } else { Icon::Next },
+                                    if expanded {
+                                        "Collapse subject"
+                                    } else {
+                                        "Expand subject"
+                                    },
+                                )
+                                .clicked()
+                                {
+                                    if expanded {
+                                        self.experience.expanded.remove(&id);
+                                    } else {
+                                        self.experience.expanded.insert(id);
+                                    }
+                                }
+                                crate::experience::subject_badge(ui, &pillar);
+                                ui.menu_button(locale::text("More"), |ui| {
+                                    if ui
+                                        .add_enabled_ui(position > 0, |ui| {
+                                            icons::action(ui, Icon::Previous, "Move up")
+                                        })
+                                        .inner
+                                        .clicked()
+                                    {
+                                        let mut ids = order.to_vec();
+                                        ids.swap(position, position - 1);
+                                        self.commit(|d| {
+                                            d.workspace.plan_order.insert(day, ids);
+                                        });
+                                        ui.close();
+                                    }
+                                    if ui
+                                        .add_enabled_ui(position + 1 < order.len(), |ui| {
+                                            icons::action(ui, Icon::Next, "Move down")
+                                        })
+                                        .inner
+                                        .clicked()
+                                    {
+                                        let mut ids = order.to_vec();
+                                        ids.swap(position, position + 1);
+                                        self.commit(|d| {
+                                            d.workspace.plan_order.insert(day, ids);
+                                        });
+                                        ui.close();
+                                    }
+                                });
+                                if ui
+                                    .add(
+                                        egui::Button::new(locale::rich(&pillar.name).strong())
+                                            .selected(expanded),
+                                    )
+                                    .clicked()
+                                {
+                                    if expanded {
+                                        self.experience.expanded.remove(&id);
+                                    } else {
+                                        self.experience.expanded.insert(id);
+                                    }
+                                }
+                                if ui
+                                    .add_enabled_ui(!self.focus_available(), |ui| {
+                                        icons::only(ui, Icon::Play, "Study this subject")
+                                    })
+                                    .inner
+                                    .clicked()
+                                {
+                                    self.focus_plan(id, entry.planned_minutes);
+                                }
+                                if icons::only(
+                                    ui,
+                                    if entry.done { Icon::Undo } else { Icon::Done },
+                                    if entry.done {
+                                        "Reopen subject"
+                                    } else {
+                                        "Mark subject done"
+                                    },
+                                )
+                                .clicked()
+                                {
+                                    self.set_interest(
+                                        day,
+                                        id,
+                                        model::DailyInterest {
+                                            done: !entry.done,
+                                            ..entry
+                                        },
+                                    );
+                                }
+                            });
+                            let description = if entry.planned_minutes > 0 {
+                                locale::message(
+                                    "{} studied / {} planned",
+                                    &[
+                                        &model::duration(actual),
+                                        &model::duration(f64::from(entry.planned_minutes) * 60.0),
+                                    ],
+                                )
+                            } else {
+                                locale::message(
+                                    "{} studied · Flexible duration",
+                                    &[&model::duration(actual)],
+                                )
+                            };
+                            ui.label(locale::rich(description).small().weak());
+                            if entry.planned_minutes > 0 {
+                                ui.add(
+                                    egui::ProgressBar::new(
+                                        (actual / (f64::from(entry.planned_minutes) * 60.0))
+                                            .min(1.0)
+                                            as f32,
+                                    )
+                                    .desired_height(5.0)
+                                    .fill(widgets::pillar_color(&pillar)),
+                                );
+                            }
+                            ui.label(
+                                locale::rich(locale::message(
+                                    "{} open tasks · {}",
+                                    &[
+                                        &open,
+                                        &locale::translate(if entry.done {
+                                            "Done"
+                                        } else {
+                                            "Planned"
+                                        }),
+                                    ],
+                                ))
+                                .small()
+                                .weak(),
+                            );
+                            if expanded {
+                                ui.separator();
+                                let mut minutes = entry.planned_minutes;
+                                widgets::minutes(
+                                    ui,
+                                    "Planned minutes (0 = flexible)",
+                                    &mut minutes,
+                                    0..=1440,
+                                );
+                                if minutes != entry.planned_minutes {
+                                    self.set_interest(
+                                        day,
+                                        id,
+                                        model::DailyInterest {
+                                            planned_minutes: minutes,
+                                            ..entry
+                                        },
+                                    );
+                                }
+                                locale::row(ui, true, |ui| {
+                                    if ui
+                                        .add_enabled_ui(position > 0, |ui| {
+                                            icons::action(ui, Icon::Previous, "Move up")
+                                        })
+                                        .inner
+                                        .clicked()
+                                    {
+                                        let mut order = order.to_vec();
+                                        order.swap(position, position - 1);
+                                        self.commit(|d| {
+                                            d.workspace.plan_order.insert(day, order);
+                                        });
+                                    }
+                                    if ui
+                                        .add_enabled_ui(position + 1 < order.len(), |ui| {
+                                            icons::action(ui, Icon::Next, "Move down")
+                                        })
+                                        .inner
+                                        .clicked()
+                                    {
+                                        let mut order = order.to_vec();
+                                        order.swap(position, position + 1);
+                                        self.commit(|d| {
+                                            d.workspace.plan_order.insert(day, order);
+                                        });
+                                    }
+                                    if icons::only(ui, Icon::Close, "Remove from today's plan")
+                                        .clicked()
+                                    {
+                                        self.set_interest(
+                                            day,
+                                            id,
+                                            model::DailyInterest {
+                                                selected: false,
+                                                ..entry
+                                            },
+                                        );
+                                    }
+                                });
+                                if !pillar.description.is_empty() {
+                                    ui.label(locale::rich(&pillar.description).small().weak());
+                                }
+                                for task in tasks {
+                                    ui.push_id(task.id, |ui| {
+                                        locale::row(ui, true, |ui| {
+                                            let mut done = task.status == TaskStatus::Completed;
+                                            if widgets::checkbox(ui, &mut done, &task.title)
+                                                .changed()
+                                            {
+                                                self.commit(|d| {
+                                                    if let Some(t) =
+                                                        d.tasks.iter_mut().find(|t| t.id == task.id)
+                                                    {
+                                                        t.status = if done {
+                                                            TaskStatus::Completed
+                                                        } else {
+                                                            TaskStatus::ToDo
+                                                        };
+                                                    }
+                                                });
+                                            }
+                                            if ui
+                                                .add_enabled_ui(
+                                                    !self.focus_available() && !done,
+                                                    |ui| {
+                                                        icons::only(
+                                                            ui,
+                                                            Icon::Play,
+                                                            "Study this task",
+                                                        )
+                                                    },
+                                                )
+                                                .inner
+                                                .clicked()
+                                            {
+                                                self.focus_plan(id, entry.planned_minutes);
+                                                self.focus.task = Some(task.id);
+                                                self.focus.intention = task.title.clone();
+                                            }
+                                            if icons::only(ui, Icon::Edit, "Edit task").clicked() {
+                                                self.dialog =
+                                                    Some(Dialog::task(id, Some(task.clone())));
+                                            }
+                                        });
+                                        if task.due.is_some() {
+                                            ui.label(
+                                                locale::rich(widgets::due_label(task.due, day))
+                                                    .small()
+                                                    .weak(),
+                                            );
+                                        }
+                                    });
+                                }
+                                if icons::action(ui, Icon::Add, "Add task").clicked() {
+                                    self.dialog = Some(Dialog::task(id, None));
+                                }
+                            }
+                        });
+                });
+            }
         });
     }
-}
 
-fn draw_open_book(ui: &Ui, center: eframe::egui::Pos2, colors: Feature) {
-    let painter = ui.painter();
-    let ink = rgb(colors.muted);
-    let accent = rgb(colors.accent);
-    painter.circle_filled(center, 54.0, rgb(colors.detail_fill));
-    painter.circle_stroke(
-        center,
-        54.0,
-        Stroke::new(1.0_f32, rgb(colors.detail_border)),
-    );
-    Icon::Book.paint(ui, center, 57.0, ink);
-    for (x, y, radius) in [(45.0, -32.0, 4.0), (-48.0, 25.0, 3.0)] {
-        painter.circle_filled(center + Vec2::new(x, y), radius, accent);
+    fn deadlines_ui(&mut self, ui: &mut Ui, today: NaiveDate) {
+        let mut tasks: Vec<_> = self
+            .data
+            .tasks
+            .iter()
+            .filter(|t| {
+                t.status != TaskStatus::Completed
+                    && t.due.is_some()
+                    && self.data.pillar(t.pillar_id).is_some_and(|p| !p.archived)
+            })
+            .cloned()
+            .collect();
+        tasks.sort_by_key(|t| (t.due, t.title.clone()));
+        widgets::card(ui, |ui| {
+            widgets::title(ui, "Upcoming deadlines");
+            if tasks.is_empty() {
+                ui.label(locale::rich("No upcoming deadlines.").weak());
+            }
+            let count = if self.experience.all_deadlines {
+                tasks.len()
+            } else {
+                4
+            };
+            for task in tasks.iter().take(count) {
+                ui.add_space(8.0);
+                ui.separator();
+                let subject = self.data.pillar(task.pillar_id).unwrap();
+                locale::row(ui, true, |ui| {
+                    widgets::subject_dot(ui, subject);
+                    if ui.link(locale::user_text(&task.title)).clicked() {
+                        self.dialog = Some(Dialog::task(task.pillar_id, Some(task.clone())));
+                    }
+                });
+                ui.label(
+                    locale::rich(self.data.pillar_name(task.pillar_id))
+                        .small()
+                        .weak(),
+                );
+                ui.label(locale::rich(widgets::due_label(task.due, today)).small());
+                if let Some(due) = task.due {
+                    let days = (due - today).num_days();
+                    if days > 0 {
+                        ui.label(
+                            locale::rich(locale::message("{} days left", &[&days]))
+                                .small()
+                                .weak(),
+                        );
+                    } else if days < 0 {
+                        ui.label(
+                            locale::rich(locale::message("{} days overdue", &[&(-days)]))
+                                .small()
+                                .weak(),
+                        );
+                    }
+                }
+            }
+            if tasks.len() > 4
+                && icons::action(
+                    ui,
+                    Icon::Next,
+                    if self.experience.all_deadlines {
+                        "Show fewer"
+                    } else {
+                        "View all"
+                    },
+                )
+                .clicked()
+            {
+                self.experience.all_deadlines = !self.experience.all_deadlines;
+            }
+        });
+    }
+
+    fn daily_distribution(&mut self, ui: &mut Ui, totals: &HashMap<Id, f64>) {
+        widgets::card(ui, |ui| {
+            widgets::title(ui, "Today's study distribution");
+            let total: f64 = totals.values().sum();
+            ui.label(locale::rich(model::duration(total)).strong());
+            if total <= 0.0 {
+                ui.label(locale::rich("No study time logged today.").weak());
+                return;
+            }
+            let mut rows: Vec<_> = totals.iter().filter(|(_, v)| **v > 0.0).collect();
+            rows.sort_by(|a, b| b.1.total_cmp(a.1));
+            let (rect, _) =
+                ui.allocate_exact_size(vec2(ui.available_width(), 18.0), egui::Sense::hover());
+            let mut offset = 0.0;
+            for (&id, &seconds) in rows {
+                let Some(p) = self.data.pillar(id) else {
+                    continue;
+                };
+                let color = widgets::pillar_color(p);
+                let width = rect.width() * (seconds / total) as f32;
+                let left = if locale::rtl() {
+                    rect.right() - offset - width
+                } else {
+                    rect.left() + offset
+                };
+                let segment = egui::Rect::from_min_size(
+                    egui::pos2(left, rect.top()),
+                    vec2(width, rect.height()),
+                );
+                ui.painter().rect_filled(segment, 2, color);
+                offset += width;
+                if ui
+                    .interact(segment, ui.id().with(id), egui::Sense::click())
+                    .on_hover_text(locale::user_text(format!(
+                        "{} · {} · {:.1}%",
+                        p.name,
+                        model::clock(seconds),
+                        seconds / total * 100.0
+                    )))
+                    .clicked()
+                {
+                    self.experience.expanded.insert(id);
+                }
+                locale::row(ui, true, |ui| {
+                    widgets::subject_dot(ui, p);
+                    ui.label(locale::user_text(&p.name));
+                    ui.label(locale::rich(model::duration(seconds)).small().weak());
+                });
+            }
+        });
+    }
+
+    fn today_timeline(&mut self, ui: &mut Ui, today: NaiveDate) {
+        let (start, end) = model::day_range(today);
+        let now = model::now();
+        let mut rows = Vec::new();
+        let mut sessions = self.experience.timeline_sessions.clone();
+        if let Some(c) = &self.clock {
+            sessions.push(c.snapshot().session);
+        }
+        for s in sessions {
+            let seconds = s.between(start, end);
+            if seconds <= 0.0 {
+                continue;
+            }
+            let name = self.data.pillar_name(s.pillar_id).to_owned();
+            let color = self
+                .data
+                .pillar(s.pillar_id)
+                .map(widgets::pillar_color)
+                .unwrap_or(Color32::GRAY);
+            let detail = if !s.intention.is_empty() {
+                s.intention.clone()
+            } else {
+                self.data.task_name(&s).to_owned()
+            };
+            let active = self
+                .clock
+                .as_ref()
+                .is_some_and(|c| c.pending.session.id == s.id);
+            rows.push((
+                s.start.max(start),
+                s.end.min(end),
+                name,
+                detail,
+                seconds,
+                color,
+                if active { None } else { Some(s.id) },
+                false,
+                active,
+            ));
+        }
+        for b in &self.data.breaks {
+            let a = b.start.max(start);
+            let z = b.end.min(end).min(now);
+            if z <= a {
+                continue;
+            }
+            rows.push((
+                a,
+                z,
+                locale::text("Break"),
+                String::new(),
+                model::seconds_between(a, z),
+                ui.visuals().weak_text_color(),
+                Some(b.id),
+                true,
+                false,
+            ));
+        }
+        rows.sort_by_key(|r| r.0);
+        widgets::card(ui, |ui| {
+            widgets::title(ui, "Today's activity");
+            if rows.is_empty() {
+                ui.label(locale::rich("No recorded activity today.").weak());
+            }
+            for (start, end, name, detail, seconds, color, id, rest, active) in rows {
+                ui.add_space(8.0);
+                locale::row(ui, true, |ui| {
+                    let (rect, _) = ui.allocate_exact_size(vec2(16.0, 18.0), egui::Sense::hover());
+                    Icon::Book.paint(ui, rect.center(), 14.0, color);
+                    if let Some(id) = id {
+                        if ui.link(locale::user_text(&name)).clicked() {
+                            self.dialog = Some(if rest {
+                                Dialog::BreakDetails(id)
+                            } else {
+                                Dialog::Details(id)
+                            });
+                        }
+                    } else {
+                        ui.label(locale::rich(&name).strong());
+                    }
+                    ui.label(locale::rich(model::duration(seconds)).small().weak());
+                    if active {
+                        ui.label(locale::rich("In progress").small());
+                    }
+                });
+                ui.label(
+                    locale::rich(format!(
+                        "{} – {}",
+                        time_label(start, self.data.preferences.time_format),
+                        time_label(end, self.data.preferences.time_format)
+                    ))
+                    .small()
+                    .weak(),
+                );
+                if !detail.is_empty() {
+                    ui.label(locale::rich(detail).small().weak());
+                }
+            }
+            if icons::action(ui, Icon::Calendar, "View Calendar").clicked() {
+                self.activity_day = today;
+                self.go(Screen::Activity);
+            }
+        });
     }
 }

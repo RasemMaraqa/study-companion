@@ -13,6 +13,7 @@ const SIZE: f32 = 18.0;
 #[derive(Clone, Copy)]
 pub enum Icon {
     Calendar = 0xe2b9,
+    Chart = 0,
     Timer = 0xe1e0,
     Book = 0xe05f,
     History = 0xe068,
@@ -61,6 +62,15 @@ pub fn install(fonts: &mut FontDefinitions) {
 
 impl Icon {
     pub fn paint(self, ui: &Ui, center: Pos2, size: f32, color: Color32) {
+        if matches!(self, Self::Chart) {
+            let stroke = egui::Stroke::new(size * 0.085, color);
+            for (x, height) in [(-0.29, 0.31), (0.0, 0.56), (0.29, 0.78)] {
+                let bottom = center + Vec2::new(x * size, size * 0.39);
+                ui.painter()
+                    .line_segment([bottom, bottom - Vec2::new(0.0, height * size)], stroke);
+            }
+            return;
+        }
         let glyph = char::from_u32(self as u32).expect("Lucide code point");
         ui.painter().text(
             center,

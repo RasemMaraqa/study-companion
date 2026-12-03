@@ -63,10 +63,30 @@ Undo completion for {}	رجّع {} للخطة
 Mark {} done	علّم {} كمخلّصة
 Done	خلصت
 Choose subjects	اختار المواد
+Study plan tasks	مهام خطة الدراسة
+No open tasks for today’s study plan.	ما في مهام مفتوحة لخطة دراسة اليوم.
 Study time by subject	وقت الدراسة لكل مادة
 No study time logged today.	لسّه ما سجّلت وقت دراسة اليوم.
 Review your sessions or add study time you tracked elsewhere.	راجع جلساتك، أو سجّل وقت درست فيه برا التطبيق.
 Calendar	التقويم
+Month	الشهر
+Week	الأسبوع
+Day	اليوم
+Previous week	الأسبوع اللي قبل
+Next week	الأسبوع اللي بعد
+Expand calendar (F11)	وسّع التقويم (F11)
+Exit fullscreen	اخرج من ملء الشاشة
+Exit fullscreen (Esc)	اخرج من ملء الشاشة (Esc)
+Breaks	الاستراحات
+Search	بحث
+Search calendar events	دوّر بأحداث التقويم
+Search applied · {}	البحث المطبّق · {}
+{} · {} events	{} · عدد الأحداث {}
+Today · {}	اليوم · {}
+Open day view	افتح عرض اليوم
+Clock change	تغيير الساعة
+No events on this date.	ما في أحداث بهالتاريخ.
++{} more	+{} كمان
 Totals	الإحصائيات
 Previous day	اليوم اللي قبل
 Next day	اليوم اللي بعد
@@ -451,3 +471,204 @@ The dark theme has colors without enough contrast.	ألوان الوضع الغ�
 The light theme has colors without enough contrast.	ألوان الوضع الفاتح قريبة من بعض. زيد التباين بينهم.
 A theme with this ID already exists.	في ثيم بنفس المعرّف.
 Theme files must be 64 KB or smaller.	ملف الثيم لازم يكون 64 كيلوبايت أو أقل.
+Analytics	التحليلات
+Explore your recorded study time, goals, and routines.	استكشف وقت الدراسة المسجل وأهدافك وعاداتك.
+Overview	نظرة عامة
+Habits & consistency	العادات والانتظام
+Study journey	مسيرة الدراسة
+Date range	النطاق الزمني
+Custom date range	نطاق زمني مخصص
+This month	هذا الشهر
+This year	هذه السنة
+Previous period	الفترة السابقة
+Next period	الفترة التالية
+Previous year	السنة السابقة
+Next year	السنة التالية
+From	من
+Through	حتى
+All subjects	جميع المواد
+{} subjects selected	تم تحديد {} من المواد
+Reset filters	إعادة ضبط عوامل التصفية
+Compare periods	مقارنة الفترات
+There are not enough comparable completed days in the recorded history.	لا توجد أيام مكتملة كافية في السجل لإجراء المقارنة.
+Study time difference: {}	فرق وقت الدراسة: {}
+{}: {} and {} active days · {}: {} and {} active days	{}: {} و{} أيام دراسة · {}: {} و{} أيام دراسة
+No elapsed days	لا توجد أيام منقضية
+Recorded through {}	السجل حتى {}
+Chart mode	طريقة العرض
+Chart aggregation	تجميع الرسم البياني
+Automatic	تلقائي
+Daily	يومي
+Weekly	أسبوعي
+Monthly	شهري
+Yearly	سنوي
+Showing {} buckets	التجميع المعروض: {}
+Duration	المدة
+Session count	عدد الجلسات
+Sessions	الجلسات
+Active days	أيام الدراسة
+Cumulative	تراكمي
+{} study time · {} sessions · {} active days	وقت الدراسة {} · {} جلسة · {} أيام دراسة
+Recorded duration · {}	المدة المسجلة · {}
+{} accumulated	المدة التراكمية {}
+Mon	إثن
+Tue	ثلا
+Wed	أرب
+Thu	خمي
+Fri	جمع
+Sat	سبت
+Sun	أحد
+Goals & progress	الأهداف والتقدم
+Current goals · all subjects	الأهداف الحالية · جميع المواد
+Weekly goal	الهدف الأسبوعي
+Daily goal today	هدف اليوم
+No target	دون هدف
+No target configured	لم يُحدّد هدف
+Future date	تاريخ مستقبلي
+Below current target	أقل من الهدف الحالي
+Target reached	تم بلوغ الهدف
+{} of {}	{} من {}
+{} over target	{} فوق الهدف
+This week against current daily targets · {}	هذا الأسبوع حسب الأهداف اليومية الحالية · {}
+{} of {} configured daily targets reached so far	تم بلوغ {} من أصل {} من الأهداف اليومية المحددة حتى الآن
+Historical goal completion is unavailable because past targets were not recorded.	لا يمكن حساب تحقيق الأهداف عبر الزمن لأن الأهداف السابقة لم تُسجّل.
+Dashed line · current target {}	الخط المتقطع · الهدف الحالي {}
+Study activity	نشاط الدراسة
+Study insights	ملاحظات الدراسة
+Selected period and current goals	الفترة المحددة والأهداف الحالية
+Insights appear as you record study activity.	تظهر الملاحظات عند تسجيل نشاط الدراسة.
+Day with the most recorded time	اليوم الذي سُجّل فيه أطول وقت دراسة
+Weekly goal reached	تم بلوغ الهدف الأسبوعي
+{} recorded toward your current weekly goal of {}.	سُجّل {} من وقت الدراسة والهدف الأسبوعي الحالي {}.
+Study consistency	انتظام الدراسة
+Last 16 weeks · subject filter applies	آخر 16 أسبوعًا · حسب المواد المحددة
+Daily study time	وقت الدراسة اليومي
+No activity	لا يوجد نشاط
+More study time	وقت دراسة أكثر
+Under 1 hour	أقل من ساعة
+1–2 hours	من ساعة إلى أقل من ساعتين
+2–3 hours	من ساعتين إلى أقل من ثلاث ساعات
+3 hours or more	ثلاث ساعات أو أكثر
+Select a day to open Study history	اختر يومًا لفتحه في سجل الدراسة
+Study days per week	أيام الدراسة في الأسبوع
+Last session in period	آخر جلسة في الفترة
+Selected period · {} average session	الفترة المحددة · متوسط مدة الجلسة {}
+{} · {} of study time	{} · {} من وقت الدراسة
+Explore study habits	استكشف عادات الدراسة
+No study time recorded in this period.	لا يوجد وقت دراسة مسجل في هذه الفترة.
+{} subjects with recorded time	عدد المواد التي لها وقت دراسة مسجل: {}
+Subject comparison	مقارنة المواد
+Sessions and last studied dates are for the selected period.	تعرض الجلسات وآخر تواريخ الدراسة ضمن الفترة المحددة.
+Sort by	الترتيب حسب
+Subject sort	ترتيب المواد
+Share	النسبة
+Last studied	آخر دراسة
+Avg. session	متوسط الجلسة
+There are no subjects to compare.	لا توجد مواد للمقارنة.
+Subject activity over time	نشاط المواد عبر الزمن
+Show only selected subject	عرض المادة المحددة فقط
+Show all subjects	عرض جميع المواد
+Subject details	تفاصيل المادة
+Select a subject in the donut or comparison table.	اختر مادة من المخطط الدائري أو جدول المقارنة.
+Share of filtered time	النسبة من وقت دراسة المواد المحددة
+Matched period change · {} study time · {} percentage points of the selected total	الفرق بين الفترتين المتكافئتين · {} من وقت الدراسة · {} نقطة مئوية من إجمالي الوقت المحدد
+No study time recorded for this subject in the selected period.	لا يوجد وقت دراسة مسجل لهذه المادة في الفترة المحددة.
+Subject cards	بطاقات المواد
+Show subject cards and trends	عرض بطاقات المواد واتجاهاتها
+{} · {} sessions	{} · {} جلسة
+Last recorded study: {}	آخر دراسة مسجلة: {}
+Last studied in period	آخر دراسة في الفترة
+Subject insights	ملاحظات عن المواد
+Selected period · last recorded study uses all history	الفترة المحددة · آخر دراسة مسجلة حسب السجل الكامل
+Subject observations appear as you record study activity.	تظهر ملاحظات المواد عند تسجيل نشاط الدراسة.
+Largest share of study time	أكبر حصة من وقت الدراسة
+Smallest recorded share	أصغر حصة مسجلة
+{} accounted for {} of recorded study time.	بلغت حصة {} من وقت الدراسة المسجل {}.
+Subject allocation across periods	توزيع وقت المادة بين الفترات
+{} had {} of study time and {} sessions in {} versus {} and {} sessions in {}.	سُجّل لمادة {} وقت دراسة {} و{} جلسة في {} مقابل {} و{} جلسة في {}.
+Last recorded study	آخر دراسة مسجلة
+{} was last studied on {} ({} days ago).	آخر دراسة لمادة {} كانت في {} (قبل {} أيام).
+Activity year	سنة النشاط
+Annual study activity	نشاط الدراسة السنوي
+Selected year · subject filter applies	السنة المحددة · حسب المواد المحددة
+Consistency overview	نظرة عامة على الانتظام
+Selected year through the latest elapsed date	السنة المحددة حتى آخر تاريخ منقضٍ
+Monthly study frequency	وتيرة الدراسة الشهرية
+Active days by month of the selected year	أيام الدراسة لكل شهر من السنة المحددة
+{} · {} of {} days active ({})	{} · {} أيام دراسة من أصل {} ({})
+Time-of-day patterns	أنماط الدراسة حسب فترات اليوم
+Selected date range · local time	الفترة المحددة · التوقيت المحلي
+Night	الليل
+Morning	الصباح
+Afternoon	بعد الظهر
+Evening	المساء
+Largest share: {} ({})	أكبر حصة: {} ({})
+Time of day	فترة اليوم
+{} of recorded study time fell in {}.	{} من وقت الدراسة المسجل كان في فترة {}.
+Weekday distribution	التوزيع حسب أيام الأسبوع
+Total recorded time by weekday in the selected range	إجمالي الوقت المسجل حسب أيام الأسبوع في الفترة المحددة
+Weekday pattern	نمط الدراسة خلال الأسبوع
+{} accounted for {} of total study time.	بلغت حصة يوم {} من إجمالي وقت الدراسة {}.
+Typical schedule	الجدول المعتاد
+Typical start	وقت البدء المعتاد
+Typical end	وقت الانتهاء المعتاد
+A typical schedule needs at least three start dates with reasonably consistent times.	يتطلب حساب الجدول المعتاد ثلاثة تواريخ بدء على الأقل بأوقات متقاربة نسبيًا.
+Uses the circular average of the first start and last end for sessions starting on each recorded day. End times may fall after midnight.	يُحسب بالمتوسط الدائري لأول بداية وآخر نهاية للجلسات التي تبدأ في كل يوم مسجل. قد يكون وقت النهاية بعد منتصف الليل.
+Session habits	عادات الجلسات
+Selected date range	الفترة المحددة
+Median session	وسيط مدة الجلسة
+Sessions per active day	الجلسات لكل يوم دراسة
+Share of sessions	نسبة الجلسات
+Show share of sessions	عرض نسبة الجلسات
+Under 15m	أقل من 15 دقيقة
+15–30m	من 15 إلى أقل من 30 دقيقة
+30–60m	من 30 إلى أقل من 60 دقيقة
+1–2h	من ساعة إلى أقل من ساعتين
+2h or more	ساعتان أو أكثر
+{} · {} sessions · {}	{} · {} جلسة · {}
+Study volume patterns	أنماط مدة الدراسة
+Average active day	متوسط مدة يوم الدراسة
+Median calendar day	وسيط الوقت لكل يوم تقويمي
+Average per week	المتوسط الأسبوعي
+Average per month	المتوسط الشهري
+Calendar-day median includes days with zero study time. Weekly and monthly averages use elapsed calendar time.	يشمل الوسيط الأيام التي لم يُسجّل فيها وقت دراسة. وتعتمد المتوسطات الأسبوعية والشهرية على الوقت التقويمي المنقضي.
+Study rhythm	وتيرة الدراسة خلال اليوم
+Average study time by local hour across active days in the selected range	متوسط وقت الدراسة لكل ساعة بالتوقيت المحلي في أيام الدراسة ضمن الفترة المحددة
+Routine insights	ملاحظات عن العادات
+Routine observations appear once enough activity is recorded.	تظهر ملاحظات العادات عندما يتوفر نشاط مسجل كافٍ.
+Session duration	مدة الجلسة
+The median recorded session lasted {}.	وسيط مدة الجلسات المسجلة هو {}.
+Study frequency across periods	وتيرة الدراسة بين الفترات
+{} active days in {} and {} in {}.	{} أيام دراسة في {} مقابل {} في {}.
+Session length across periods	مدة الجلسات بين الفترات
+Median session duration was {} in {} and {} in {}.	كان وسيط مدة الجلسات {} في {} مقابل {} في {}.
+Summary year	سنة الملخص
+Your study journey	مسيرتك الدراسية
+Your study journey starts with the first recorded study session.	تبدأ مسيرتك الدراسية عند تسجيل أول جلسة.
+Studying since	تاريخ أول دراسة مسجلة
+Lifetime · all subjects	كامل السجل · جميع المواد
+Lifetime · selected subjects	كامل السجل · المواد المحددة
+Lifetime study time	إجمالي وقت الدراسة في السجل
+Lifetime sessions	إجمالي الجلسات في السجل
+Lifetime active days	إجمالي أيام الدراسة في السجل
+Cumulative study time	وقت الدراسة التراكمي
+Show selected date range	عرض الفترة المحددة
+{} · includes study recorded before this range	{} · يشمل وقت الدراسة المسجل قبل هذه الفترة
+Monthly summary	الملخص الشهري
+Months in the selected summary year	أشهر سنة الملخص المحددة
+Monthly chart mode	طريقة عرض الرسم الشهري
+Yearly summary	الملخص السنوي
+Long-term trends	الاتجاهات طويلة الأمد
+Monthly study frequency · selected year	وتيرة الدراسة الشهرية · السنة المحددة
+Historical insights	ملاحظات عن السجل
+Lifetime and matched completed periods	كامل السجل والفترات المتكافئة المكتملة
+Historical observations appear as your study record grows.	تظهر ملاحظات السجل مع إضافة سجلات الدراسة.
+Accumulated study time	وقت الدراسة المتراكم
+{} of study time across {} calendar days with recorded activity.	سُجّل {} من وقت الدراسة على مدى {} يوم دراسة.
+Monthly study time	وقت الدراسة الشهري
+{} of study time in {} and {} in {}.	سُجّل {} من وقت الدراسة في {} مقابل {} في {}.
+Monthly archive	الأرشيف الشهري
+Select a month to explore it in Overview.	اختر شهرًا لاستعراضه في النظرة العامة.
+
+View calendar	عرض التقويم
+Select a day to open Calendar	اختر يومًا لفتحه في التقويم

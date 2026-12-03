@@ -22,7 +22,7 @@ macro_rules! choices {
 
 choices!(Priority, Normal; Low => "Low", Normal => "Normal", High => "High");
 choices!(TaskStatus, ToDo; ToDo => "To do", InProgress => "In progress", Completed => "Completed");
-choices!(FocusMode, Stopwatch; Stopwatch => "Count up", Countdown => "Count down", DailyTarget => "Today’s goal");
+choices!(FocusMode, Stopwatch; Stopwatch => "Count up", Countdown => "Count down", DailyTarget => "Today's goal", Pomodoro => "Pomodoro");
 choices!(Theme, System; System => "System", Light => "Light", Dark => "Dark");
 choices!(Density, Comfortable; Comfortable => "Comfortable", Compact => "Compact");
 choices!(Language, English; English => "English", Arabic => "العربية");
@@ -48,7 +48,7 @@ impl AlertSound {
     }
 }
 choices!(AtZero, Ask; Ask => "Show finish and keep studying", Pause => "Pause and show choices", CountUp => "Keep studying and count up");
-choices!(HomePage, Dashboard; Dashboard => "Today", Activity => "Study history", Workspace => "Tasks", Roadmap => "Subjects");
+choices!(HomePage, Dashboard; Dashboard => "Today", Activity => "Calendar", Workspace => "Tasks", Roadmap => "Subjects");
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -80,6 +80,8 @@ pub struct StudyTask {
 #[serde(rename_all = "camelCase")]
 pub struct Preferences {
     #[serde(default)]
+    pub focus: crate::study::FocusPreferences,
+    #[serde(default)]
     pub language: Language,
     #[serde(default)]
     pub welcome_tour_pending: bool,
@@ -107,6 +109,7 @@ pub struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            focus: crate::study::FocusPreferences::default(),
             language: Language::English,
             welcome_tour_pending: false,
             theme: Theme::System,
@@ -229,6 +232,8 @@ pub struct DailyInterest {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Data {
+    #[serde(default)]
+    pub workspace: crate::study::StudyWorkspace,
     pub version: u8,
     pub pillars: Vec<Pillar>,
     pub tasks: Vec<StudyTask>,
@@ -246,6 +251,7 @@ pub struct Data {
 impl Default for Data {
     fn default() -> Self {
         Self {
+            workspace: crate::study::StudyWorkspace::default(),
             version: DATA_VERSION,
             pillars: vec![],
             tasks: vec![],
@@ -313,21 +319,6 @@ impl Data {
         (f64::from(self.settings.day_minutes[day_index(day)]) - self.day_total(day) / 60.0)
             .ceil()
             .max(0.0) as u16
-    }
-
-    pub fn days_studied(&self) -> usize {
-        let mut days = std::collections::HashSet::new();
-        for span in self.sessions.iter().flat_map(|session| &session.spans) {
-            let mut day = span.start.with_timezone(&Local).date_naive();
-            let last = (span.end - chrono::Duration::nanoseconds(1))
-                .with_timezone(&Local)
-                .date_naive();
-            while day <= last {
-                days.insert(day);
-                day = add_days(day, 1);
-            }
-        }
-        days.len()
     }
 }
 

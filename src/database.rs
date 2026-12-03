@@ -103,7 +103,17 @@ pub fn read_live(connection: &Connection) -> Result<Data> {
             [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )?;
+    let workspace = if has_table(connection, "study_workspace")? {
+        let json: String =
+            connection.query_row("SELECT record FROM study_workspace WHERE id=1", [], |r| {
+                r.get(0)
+            })?;
+        serde_json::from_str(&json)?
+    } else {
+        crate::study::StudyWorkspace::default()
+    };
     let mut data = Data {
+        workspace,
         version,
         settings: serde_json::from_str(&settings)?,
         preferences: serde_json::from_str(&preferences)?,
@@ -154,6 +164,8 @@ pub fn read_live(connection: &Connection) -> Result<Data> {
 
 pub fn save(connection: &Connection, data: &Data) -> Result<()> {
     let transaction = connection.unchecked_transaction()?;
+    transaction.execute_batch("CREATE TABLE IF NOT EXISTS study_workspace (id INTEGER PRIMARY KEY CHECK(id=1), record TEXT NOT NULL);")?;
+    transaction.execute("INSERT INTO study_workspace VALUES (1, ?1) ON CONFLICT(id) DO UPDATE SET record=excluded.record", [serde_json::to_string(&data.workspace)?])?;
     transaction.execute_batch(BREAKS_SCHEMA)?;
     transaction.execute_batch(PLAN_SCHEMA)?;
     transaction.execute(

@@ -167,11 +167,33 @@ impl StudyApp {
             return;
         };
         let size = ctx.content_rect().size();
+        let full_screen = matches!(
+            &dialog,
+            Dialog::Subjects(SubjectPicker {
+                purpose: SubjectPickerFor::Plan(_),
+                ..
+            })
+        );
         let margin = Margin::same(19);
-        let frame = Frame::popup(&ctx.style()).corner_radius(widgets::DIALOG_RADIUS);
+        let frame = if full_screen {
+            Frame::new().fill(ctx.style().visuals.window_fill)
+        } else {
+            Frame::popup(&ctx.style()).corner_radius(widgets::DIALOG_RADIUS)
+        };
         let modal = egui::Modal::new(egui::Id::new(("study-dialog", dialog.key())))
             .frame(frame.inner_margin(margin))
             .show(ctx, |ui| {
+                if full_screen && let Dialog::Subjects(picker) = &mut dialog {
+                    let content_size = (size - margin.sum()).max(egui::Vec2::ZERO);
+                    ui.set_width(content_size.x);
+                    ui.set_height(content_size.y);
+                    return ui
+                        .with_layout(egui::Layout::top_down(locale::align()), |ui| {
+                            ui.set_width(content_size.x);
+                            self.choose_subjects(ui, picker)
+                        })
+                        .inner;
+                }
                 let max_width = match &dialog {
                     Dialog::Subjects(picker)
                         if matches!(picker.purpose, SubjectPickerFor::Plan(_)) =>
